@@ -1,5 +1,17 @@
 # Changelog
 
+## [v4.6.0] - 2026-12-02
+
+### Changes
+
+- docs(odd): record approved #2029 review and follow-ups
+- fix(lint): cover QueryDef options, named CreateQueryDef SQL, Nz(DMax)+1 and escaped LIKE
+- fix(lint): honor grouped dbSeeChanges flags
+- fix(lint): preserve project profile and check recordset evidence
+- feat(lint): add opt-in PostgreSQL compatibility profile
+
+
+
 ## [v4.5.11] - 2026-11-25
 
 ### Changes

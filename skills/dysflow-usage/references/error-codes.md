@@ -1,6 +1,6 @@
 ﻿# Dysflow MCP Error Codes Reference
 
-> **Source of truth**: candidate-runtime full schema and selective `describe_tool({name:"<X>"}).errorCodes` captures verified for the v4.5.11 release on 2026-11-25. The runtime is authoritative.
+> **Source of truth**: candidate-runtime full schema and selective `describe_tool({name:"<X>"}).errorCodes` captures verified for the v4.6.0 release on 2026-12-02. The runtime is authoritative.
 >
 > **How to update**: re-run `describe_tool({name:"X"})` for one tool per preferredAgentWorkflows phase, aggregate the union into the table below, bump the version / commit / run the canonical verifier.
 >
