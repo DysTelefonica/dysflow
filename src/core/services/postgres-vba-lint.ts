@@ -96,9 +96,35 @@ const VBA_OPEN = new RegExp(`^Set\\s+(${NAME})\\s*=.*\\bOpenRecordset\\s*\\(`, "
 const VBA_EDIT = new RegExp(`^(${NAME}|)\\.(?:AddNew|Edit)\\b`, "i");
 const VBA_WITH = new RegExp(`^With\\s+(${NAME})$`, "i");
 const RECORDSET_FIELD = new RegExp(
-  `^(?:${NAME})?(?:\\s*!\\s*(?:${NAME}|\\[[^\\]]+\\])|\\s*\\.Fields\\s*\\()|^${NAME}\\s*\\(\\s*\\uE000`,
+  `^(?:${NAME})?(?:\\s*!\\s*(?:${NAME}|\\[[^\\]]+\\])|\\s*\\.Fields\\s*\\()`,
   "i",
 );
+const INDEXED_FIELD = /^([a-z_]\w*)\s*\(\s*\uE000\d+\uE001\s*\)/i;
+
+function guaranteesSeeChanges(args: string): boolean {
+  const parameters = [];
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < args.length; i++) {
+    const char = args[i];
+    if (char === "(") depth++;
+    else if (char === ")" && depth > 0) depth--;
+    else if (depth === 0 && (char === "," || char === ")")) {
+      parameters.push(args.slice(start, i).trim());
+      start = i + 1;
+      if (char === ")") break;
+    }
+  }
+  const named = parameters.find((part) => /^Options\s*:=/i.test(part));
+  const positional = parameters[2];
+  if (!named && positional?.includes(":=")) return false;
+  const options = (named?.replace(/^Options\s*:=\s*/i, "") ?? positional ?? "").trim();
+  const flags = options.replace(/^\(([^()]*)\)$/, "$1").split(/\s+Or\s+/i);
+  return (
+    flags.every((flag) => /^\w+$/.test(flag.trim())) &&
+    flags.some((flag) => /^dbSeeChanges$/i.test(flag.trim()))
+  );
+}
 
 type SqlPart = { text: string } | { expression: string };
 type Query = { origin: Statement; parts: SqlPart[]; text: string };
@@ -288,6 +314,7 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
   );
   const maxRecordsets = new Set<string>();
   const maxValues = new Set<string>();
+  const openedRecordsets = new Set<string>();
   const open = new Map<string, Statement>();
   const withStack: string[] = [];
   let procedure = "";
@@ -316,12 +343,15 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
       localTypes.clear();
       maxRecordsets.clear();
       maxValues.clear();
+      openedRecordsets.clear();
       open.clear();
       withStack.length = 0;
     }
     if (/^(?:Dim|Private|Public|Static)\s/i.test(code) || entry) {
       const declaration = entry ? (/\((.*)\)/.exec(code)?.[1] ?? "") : code;
-      for (const declared of declaration.matchAll(/\b([a-z_]\w*)\s+As\s+([a-z_]\w*)/gi)) {
+      for (const declared of declaration.matchAll(
+        /\b([a-z_]\w*)\s+As\s+(?:(?:DAO|ADODB)\s*\.\s*)?([a-z_]\w*)/gi,
+      )) {
         if (declared[1] && declared[2]) {
           (procedure ? localTypes : globalTypes).set(
             declared[1].toLowerCase(),
@@ -347,7 +377,15 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
         : (localTypes.get(name) ?? globalTypes.get(name));
       const isBoolean =
         type === "boolean" || (Boolean(assignment[1]) && booleanProperties.has(name));
-      if (isBoolean && RECORDSET_FIELD.test(expression)) add(row, "PG005");
+      const indexed = INDEXED_FIELD.exec(expression)?.[1]?.toLowerCase();
+      if (
+        isBoolean &&
+        (RECORDSET_FIELD.test(expression) ||
+          (indexed !== undefined &&
+            (openedRecordsets.has(indexed) ||
+              (localTypes.get(indexed) ?? globalTypes.get(indexed)) === "recordset")))
+      )
+        add(row, "PG005");
       const incremented = /\b([a-z_]\w*)\s*\+\s*1\b/i.exec(expression)?.[1]?.toLowerCase();
       const incrementedField =
         /\b([a-z_]\w*)\s*(?:!\s*\w+|(?:\.Fields)?\s*\(\s*\uE000\d+\uE001\s*\))\s*\+\s*1\b/i
@@ -373,9 +411,11 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
         maxValues.add(name);
       else maxValues.delete(name);
     }
-    const recordset = VBA_OPEN.exec(executable)?.[1]?.toLowerCase();
-    if (recordset) {
-      if (/\bdbSeeChanges\b/i.test(code)) open.delete(recordset);
+    const opening = VBA_OPEN.exec(executable);
+    const recordset = opening?.[1]?.toLowerCase();
+    if (opening && recordset) {
+      openedRecordsets.add(recordset);
+      if (guaranteesSeeChanges(executable.slice(opening[0].length))) open.delete(recordset);
       else open.set(recordset, row);
       const query = sql.atSink.get(row)?.text;
       if (query !== undefined && /^\s*SELECT\s+MAX\s*\(/i.test(query)) maxRecordsets.add(recordset);
@@ -383,6 +423,7 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
     } else {
       const reassigned = /^Set\s+([a-z_]\w*)\s*=/i.exec(executable)?.[1]?.toLowerCase();
       if (reassigned) {
+        openedRecordsets.delete(reassigned);
         open.delete(reassigned);
         maxRecordsets.delete(reassigned);
       }

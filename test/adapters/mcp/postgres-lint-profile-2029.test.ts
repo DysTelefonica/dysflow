@@ -111,7 +111,7 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     return result.content[0]?.text ?? "{}";
   }
 
-  async function reportForm(code: string) {
+  async function reportForm(code: string, overrides: Record<string, unknown> = {}) {
     await writeFile(classPath, code);
     const adapter = new VbaSyncAdapter({
       preflightCleanup: noopPreflightCleanup(),
@@ -125,6 +125,7 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     const result = await adapter.execute("lint_form_code", {
       cwd: root,
       moduleNames: ["Form_Profile"],
+      ...overrides,
     });
     if (!result.ok) throw new Error(JSON.stringify(result));
     return result.data as { diagnostics: Finding[] };
@@ -171,6 +172,46 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     );
     expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
     expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
+  });
+
+  it("uses the project profile with either explicit form source-root override", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(cases[3][1]);
+    for (const rootKey of ["destinationRoot", "sourceRoot"]) {
+      expect(
+        postgres((await reportForm(code, { [rootKey]: destinationRoot })).diagnostics),
+      ).toEqual([expect.objectContaining({ rule: "PG004", file: classPath, line: 4 })]);
+    }
+  });
+
+  it("requires a recordset receiver for parenthesized PG005 field access", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(`Dim enabled As Boolean
+    Dim rs As DAO.Recordset
+    enabled = CBool("True")
+    enabled = IsFeatureEnabled("Invoices")
+    enabled = rs("Enabled")`);
+    const module = postgres(JSON.parse(await reportModule(code)).flatDiagnostics);
+    const form = postgres((await reportForm(code, { strict: true })).diagnostics);
+    expect(module).toEqual([
+      expect.objectContaining({ rule: "PG005", line: 8, severity: "warning" }),
+    ]);
+    expect(form).toEqual([expect.objectContaining({ rule: "PG005", line: 8, severity: "error" })]);
+  });
+
+  it("requires dbSeeChanges to be guaranteed in OpenRecordset Options", async () => {
+    await configure({ profile: "postgres" });
+    const code =
+      source(`Set rs = db.OpenRecordset("Users", dbOpenDynaset, IIf(useFlags, dbSeeChanges, 0))
+    rs.Edit
+    Set rs = db.OpenRecordset("Users", dbOpenDynaset, dbSeeChanges Or dbReadOnly)
+    rs.Edit`);
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([
+      expect.objectContaining({ rule: "PG006", line: 4 }),
+    ]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([
+      expect.objectContaining({ rule: "PG006", line: 4 }),
+    ]);
   });
 
   it("reports the managed filename and line for a continued SQL assignment", async () => {

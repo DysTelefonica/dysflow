@@ -119,17 +119,11 @@ export class VbaFormsLintAdapter {
       lintProfile = targetData.lintProfile;
     }
 
-    // Issue #1992 — with no explicit root, take the project's destinationRoot
-    // from the call context (`cwd`, or the session's resolved project) through
-    // the same execution-target resolver `lint_module` and the #1867 form
-    // readers use. destinationRoot / sourceRoot / projectId stay overrides.
+    // Resolve the profile from the project, even when the caller overrides
+    // the source directory. Use the resolved source root only as a fallback.
     let contextFailure: string | undefined;
     const needsSourceRoot = destinationRoot === undefined && input.sourceRoot === undefined;
-    if (
-      input.projectId === undefined &&
-      orchestrator &&
-      (needsSourceRoot || projectRoot !== undefined)
-    ) {
+    if (input.projectId === undefined && orchestrator) {
       const target = await orchestrator.resolveExecutionTarget(
         projectRoot === undefined ? {} : { projectRoot },
       );
