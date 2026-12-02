@@ -205,6 +205,10 @@ describe("project PostgreSQL lint profile (#2029)", () => {
       source(`Set rs = db.OpenRecordset("Users", dbOpenDynaset, IIf(useFlags, dbSeeChanges, 0))
     rs.Edit
     Set rs = db.OpenRecordset("Users", dbOpenDynaset, dbSeeChanges Or dbReadOnly)
+    rs.Edit
+    Set rs = db.OpenRecordset("Users", dbOpenDynaset, (dbSeeChanges) Or dbReadOnly)
+    rs.Edit
+    Set rs = db.OpenRecordset("Users", dbOpenDynaset, Options:=((dbReadOnly Or dbSeeChanges) Or 0))
     rs.Edit`);
     expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([
       expect.objectContaining({ rule: "PG006", line: 4 }),

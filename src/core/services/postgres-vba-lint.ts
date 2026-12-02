@@ -118,12 +118,27 @@ function guaranteesSeeChanges(args: string): boolean {
   const named = parameters.find((part) => /^Options\s*:=/i.test(part));
   const positional = parameters[2];
   if (!named && positional?.includes(":=")) return false;
-  const options = (named?.replace(/^Options\s*:=\s*/i, "") ?? positional ?? "").trim();
-  const flags = options.replace(/^\(([^()]*)\)$/, "$1").split(/\s+Or\s+/i);
-  return (
-    flags.every((flag) => /^\w+$/.test(flag.trim())) &&
-    flags.some((flag) => /^dbSeeChanges$/i.test(flag.trim()))
-  );
+  const options = named?.replace(/^Options\s*:=\s*/i, "") ?? positional ?? "";
+  // Only accept an OR of atoms. A flag inside a call, And, or Xor does not
+  // establish that the option is set. Parentheses only group this expression.
+  let expectsOperand = true;
+  let groups = 0;
+  let hasFlag = false;
+  for (const token of options.toLowerCase().match(/\w+|\S/g) ?? []) {
+    if (token === "(" && expectsOperand) {
+      groups++;
+    } else if (token === ")" && !expectsOperand && groups > 0) {
+      groups--;
+    } else if (token === "or" && !expectsOperand) {
+      expectsOperand = true;
+    } else if (token !== "or" && expectsOperand && /^\w+$/.test(token)) {
+      hasFlag ||= token === "dbseechanges";
+      expectsOperand = false;
+    } else {
+      return false;
+    }
+  }
+  return hasFlag && !expectsOperand && groups === 0;
 }
 
 type SqlPart = { text: string } | { expression: string };

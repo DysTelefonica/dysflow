@@ -12,8 +12,8 @@ Runner: Vitest via pnpm · Forecast: approximately 600–850 authored lines, inc
 
 ## Tasks
 
-- [ ] T1 — S1–S4 — inline (one dependent behavior unit, read-only mapping delegated) — Status: in progress; commit pending. Add one shared rule engine, project-scoped opt-in at both ports, tests and docs.
-- [x] T2 — S5 — inline — Status: verified; in the T1 work unit. Compare the profile's corpus findings with the reference scanner.
+- [ ] T1 — S1–S4 — inline (one dependent behavior unit, read-only mapping delegated) — Status: implementation and REG-001 follow-up verified locally; fresh native review pending. See commits and evidence below. One shared rule engine, project-scoped opt-in at both ports, tests and docs.
+- [x] T2 — S5 — inline — Status: verified; evidence in 77670f67. Compare the profile's corpus findings with the reference scanner.
 
 ## Log
 
@@ -28,3 +28,11 @@ Runner: Vitest via pnpm · Forecast: approximately 600–850 authored lines, inc
 - L9: Risk item 3 — managed VBA source resolution is shared with get_procedure and list_procedures. A separately built baseline and candidate produced identical stdout, stderr, and exit 0 for both existing procedure readers and both profile-off lint ports. The first comparison's stderr warning was isolated to a missing version in scratch metadata; the corrected comparison used identical package metadata.
 - L10: Full pnpm lint passed with three warnings in unchanged files. The context-budget command reports a two-byte full-capability overage on this host; separately built baseline and candidate have identical values for every runtime metric and both report that overage. No context baseline was changed.
 - L11: Documentation quality check passed on the staged tree. The ordinary full suite is pending; its first two failures also reproduce on the base: the installed PowerShell runner differs from the checkout, and two ignored local skill registries contain unresolved names (same files and references when overlaid on the baseline scratch). No runtime or untracked skill registry was changed.
+- L12: The bounded independent recheck passed every reported blocker (five probes, including both long-text forms). A third whole-suite failure, the uninstall guard, also reproduced on bcedc04a when TMP contains “dysflow”; do not use that path prefix for future isolated runners.
+- L13: Local implementation commit 77670f67; no push, PR, tag or merge. Native assessment was high_risk (item 3); committed-only preflight returned fresh_target_ready. Review START had not been run at that point.
+- L14: Full pnpm test ended with 6,714 passed, 3 failed, 1 skipped and 1 todo. All three failures were reproduced against bcedc04a with matching host conditions. The test suite remains red on this host; no failed test was hidden or waived. Native review still pending.
+- L15: Native review consent granted. Three root classes were corrected in b9b3a9d6: project profile independent of the form source override; PG005 indexed access requires a recordset receiver; PG006 only accepts a provable Options bit. Three expected RED assertions, then 56 focused tests passed. pnpm lint passed; default output and exit stayed identical against the base, including either explicit form source-root override.
+- L16: Native targeted validation confirmed all six original findings fixed but rejected the one permitted correction on REG-001. Grouping a single Options operand, as in (dbSeeChanges) Or dbReadOnly, erroneously emits PG006. Lineage review-6b4e3f820a7068ec is escalated and stopped; no acknowledgement, second correction, push, merge or publication. Maintainer disposition is required before further native work.
+- L17: "No pidas más autorizaciones, las tienes"
+- L18: The maintainer authorized release of the rejected review authority. The selected provider plan returned committed disposition; the rejection was neither reversed nor converted to approval.
+- L19: Reproduced REG-001 and nested named Options in both lint ports. The follow-up accepts balanced parenthesized OR flags without accepting conditionally supplied flags. Focused suite: 56 passed; pnpm lint: pass (three warnings in unchanged files). This is a new candidate, not another correction under the released review.
