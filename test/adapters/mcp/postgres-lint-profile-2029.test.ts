@@ -1,0 +1,271 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveMcpAccessContextForInput } from "../../../src/adapters/mcp/stdio";
+import { createDysflowMcpTools } from "../../../src/adapters/mcp/tools";
+import { VbaSyncAdapter } from "../../../src/adapters/vba-sync/vba-sync-adapter";
+import { successResult } from "../../../src/core/contracts/index";
+import { noopPreflightCleanup } from "../../_helpers/noop-preflight-cleanup";
+
+const cases = [
+  ["PG001", 'id = DMax("id", "Users") + 1', 'id = AltaConID("Users")', 1],
+  [
+    "PG002",
+    "db.Execute \"SELECT * FROM Users WHERE surname LIKE 'Ab*'\"",
+    "db.Execute \"SELECT * FROM Users WHERE surname LIKE 'Ab%'\"",
+    1,
+  ],
+  [
+    "PG003",
+    'db.Execute "DELETE FROM Users WHERE created = #01/02/2026#"',
+    'db.Execute "DELETE FROM Users WHERE created = " & SqlFechaIso(stamp)',
+    1,
+  ],
+  [
+    "PG004",
+    'db.Execute "UPDATE Users SET created = Now()"',
+    'db.Execute "UPDATE Users SET created = CURRENT_TIMESTAMP"',
+    1,
+  ],
+  [
+    "PG005",
+    "Dim enabled As Boolean\n    enabled = rs!IsEnabled",
+    "Dim enabled As Boolean\n    enabled = Nz(rs!IsEnabled, False)",
+    2,
+  ],
+  [
+    "PG006",
+    'Set rs = db.OpenRecordset("Users", dbOpenDynaset)\n    rs.Edit',
+    'Set rs = db.OpenRecordset("Users", dbOpenDynaset, dbSeeChanges)\n    rs.Edit',
+    1,
+  ],
+  [
+    "PG007",
+    'db.Execute "SELECT Name FROM [MSysObjects]"',
+    'db.Execute "SELECT Name FROM UserCatalog"',
+    1,
+  ],
+  [
+    "PG008",
+    `db.Execute "UPDATE Users SET Notes = '" & notes & "'"`,
+    'query.SQL = "UPDATE Users SET Notes = [pNotes]"\n    query.Parameters("pNotes") = notes',
+    1,
+  ],
+] as const;
+
+const source = (body: string) =>
+  `Option Compare Database\nOption Explicit\nPublic Sub Demo()\n    ${body}\nEnd Sub\n`;
+
+type Finding = { rule: string; severity: string; file: string; line: number; fix: string };
+const postgres = (findings: Finding[]) => findings.filter(({ rule }) => /^PG\d{3}$/.test(rule));
+
+describe("project PostgreSQL lint profile (#2029)", () => {
+  let root: string;
+  let destinationRoot: string;
+  let classPath: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "dysflow-pg-lint-"));
+    destinationRoot = join(root, "src");
+    const forms = join(destinationRoot, "forms");
+    await mkdir(forms, { recursive: true });
+    await mkdir(join(root, ".dysflow"));
+    await writeFile(join(forms, "Form_Profile.form.txt"), "Version =21\nBegin Form\nEnd\n");
+    classPath = join(forms, "Form_Profile.cls");
+  });
+
+  afterEach(async () => {
+    if (root) await rm(root, { recursive: true, force: true });
+  });
+
+  async function configure(lint?: { profile?: string }) {
+    await writeFile(
+      join(root, ".dysflow", "project.json"),
+      JSON.stringify({
+        id: "pg-profile",
+        accessPath: "front.accdb",
+        destinationRoot: "src",
+        capabilities: { lint },
+      }),
+    );
+  }
+
+  async function reportModule(code?: string) {
+    const tool = createDysflowMcpTools({
+      services: {
+        vbaService: { execute: async () => successResult({}) },
+        queryService: { execute: async () => successResult({ rows: [] }) },
+        diagnosticsService: { run: async () => successResult({ checks: [] }) },
+      },
+      accessContextResolver: (input) =>
+        resolveMcpAccessContextForInput(input, undefined, { cwd: root, env: {} }),
+    }).find(({ name }) => name === "lint_module");
+    if (!tool) throw new Error("Missing lint_module");
+    const result = await tool.handler({
+      module: "Demo",
+      ...(code === undefined ? {} : { source: code }),
+      cwd: root,
+    });
+    expect(result.isError).toBe(false);
+    return result.content[0]?.text ?? "{}";
+  }
+
+  async function reportForm(code: string) {
+    await writeFile(classPath, code);
+    const adapter = new VbaSyncAdapter({
+      preflightCleanup: noopPreflightCleanup(),
+      executor: async () => {
+        throw new Error("Lint must not spawn Access");
+      },
+      scriptPath: "scripts/dysflow-vba-manager.ps1",
+      cwd: root,
+      env: {},
+    });
+    const result = await adapter.execute("lint_form_code", {
+      cwd: root,
+      moduleNames: ["Form_Profile"],
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    return result.data as { diagnostics: Finding[] };
+  }
+
+  it.each(cases)(
+    "%s identifies the incompatible form and accepts the corrected form",
+    async (rule, bad, good, line) => {
+      await configure({ profile: "postgres" });
+      for (const [body, expected] of [
+        [bad, rule],
+        [good, undefined],
+      ] as const) {
+        const code = source(body);
+        const module = postgres(JSON.parse(await reportModule(code)).flatDiagnostics);
+        const form = postgres((await reportForm(code)).diagnostics);
+        if (expected === undefined) {
+          expect(module).toEqual([]);
+          expect(form).toEqual([]);
+        } else {
+          for (const [findings, file] of [
+            [module, "Demo"],
+            [form, classPath],
+          ] as const) {
+            expect(findings).toEqual([
+              expect.objectContaining({
+                rule: expected,
+                file,
+                line: line + 3,
+                severity: "warning",
+                fix: expect.stringMatching(/\S/),
+              }),
+            ]);
+          }
+        }
+      }
+    },
+  );
+
+  it("ignores SQL-like prose, comments and VBA date functions outside SQL", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(
+      `' db.Execute "SELECT Now() FROM MSysObjects"\n    Debug.Print "SELECT Now() FROM MSysObjects"\n    stamp = Now()`,
+    );
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
+  });
+
+  it("reports the managed filename and line for a continued SQL assignment", async () => {
+    await configure({ profile: "postgres" });
+    const modules = join(destinationRoot, "modules");
+    const file = join(modules, "Demo.bas");
+    await mkdir(modules);
+    await writeFile(
+      file,
+      source(
+        `sql = "SELECT * FROM Users" & _\n        " WHERE surname LIKE 'Ab?'"\n    CurrentDb.Execute sql`,
+      ),
+    );
+    const report = JSON.parse(await reportModule());
+    expect(postgres(report.flatDiagnostics)).toEqual([
+      expect.objectContaining({
+        rule: "PG002",
+        severity: "warning",
+        file,
+        line: 4,
+        fix: expect.any(String),
+      }),
+    ]);
+  });
+
+  it.each([
+    [
+      "PG001",
+      `Set rs = db.OpenRecordset("SELECT MAX(id) AS MaxValue FROM T")
+If Not rs.EOF Then maxId = Nz(rs!MaxValue, 0)
+nextId = maxId + 1`,
+    ],
+    [
+      "PG001",
+      `sql = "SELECT Max(id) AS MaxValue FROM T"
+Set qdf = db.CreateQueryDef("", sql)
+Set rs = qdf.OpenRecordset(dbOpenSnapshot)
+With rs
+  maxId = .Fields("MaxValue")
+End With
+nextId = maxId + 1`,
+    ],
+    [
+      "PG002",
+      `sql = "SELECT * FROM T"
+sql = sql & " WHERE Name LIKE 'A*'"
+CurrentDb.Execute sql`,
+    ],
+    [
+      "PG003",
+      `sql = "UPDATE Data SET DateField=#" & Format(stamp, "mm/dd/yyyy") & "# " & _
+      "WHERE id=1"
+getdb().Execute sql`,
+    ],
+    [
+      "PG005",
+      `Public Property Let Enabled(ByVal value As Boolean)
+End Property
+Sub Load()
+Me.Enabled = rs!Enabled
+End Sub`,
+    ],
+    ["PG008", `db.Execute "UPDATE T SET Notes = '" & Left$(notes, 999) & "'"`],
+    ["PG008", `db.Execute "UPDATE T SET A = '" & Left$(shortText, 10) & "', B = '" & notes & "'"`],
+  ])("detects %s in multi-step or conditional source", async (rule, code) => {
+    await configure({ profile: "postgres" });
+    expect(
+      postgres(JSON.parse(await reportModule(code)).flatDiagnostics).map((finding) => finding.rule),
+    ).toContain(rule);
+    expect(postgres((await reportForm(code)).diagnostics).map((finding) => finding.rule)).toContain(
+      rule,
+    );
+  });
+
+  it("respects a local non-Boolean shadow and bounded text interpolation", async () => {
+    await configure({ profile: "postgres" });
+    const code = `Public b As Boolean
+Sub Demo()
+Dim b As String
+b = rs!X
+db.Execute "UPDATE T SET A = '" & Left$(b, 10) & "'"
+End Sub`;
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
+  });
+
+  it("leaves default lint output unchanged with no profile selected", async () => {
+    const code = source(cases[3][1]);
+    await configure();
+    const module = await reportModule(code);
+    const form = await reportForm(code);
+    await configure({});
+    expect(await reportModule(code)).toBe(module);
+    expect(await reportForm(code)).toEqual(form);
+    expect(postgres(JSON.parse(module).flatDiagnostics)).toEqual([]);
+    expect(postgres(form.diagnostics)).toEqual([]);
+  });
+});

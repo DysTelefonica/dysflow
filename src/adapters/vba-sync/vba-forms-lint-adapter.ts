@@ -35,6 +35,7 @@ import {
   type LintDiagnostic,
   type LintRuleId,
 } from "../../core/services/form-lint-types.js";
+import { lintPostgresVba, type PostgresFinding } from "../../core/services/postgres-vba-lint.js";
 import type { FormFileSystemPort } from "../../core/services/vba-form-service.js";
 import { stringValue } from "../../core/utils/index.js";
 import type { VbaFormsOrchestrator } from "./vba-forms-types.js";
@@ -95,6 +96,7 @@ export class VbaFormsLintAdapter {
 
     let destinationRoot = input.destinationRoot;
     let projectRoot = input.projectRoot;
+    let lintProfile: "postgres" | undefined;
 
     if (input.projectId !== undefined) {
       if (orchestrator === undefined) {
@@ -107,9 +109,14 @@ export class VbaFormsLintAdapter {
       }
       const target = await orchestrator.resolveExecutionTarget({ projectId: input.projectId });
       if (!target.ok) return target;
-      const targetData = target.data as { destinationRoot: string; projectRoot?: string };
+      const targetData = target.data as {
+        destinationRoot: string;
+        projectRoot?: string;
+        lintProfile?: "postgres";
+      };
       destinationRoot = targetData.destinationRoot;
       projectRoot = targetData.projectRoot;
+      lintProfile = targetData.lintProfile;
     }
 
     // Issue #1992 — with no explicit root, take the project's destinationRoot
@@ -117,14 +124,26 @@ export class VbaFormsLintAdapter {
     // the same execution-target resolver `lint_module` and the #1867 form
     // readers use. destinationRoot / sourceRoot / projectId stay overrides.
     let contextFailure: string | undefined;
-    if (destinationRoot === undefined && input.sourceRoot === undefined && orchestrator) {
+    const needsSourceRoot = destinationRoot === undefined && input.sourceRoot === undefined;
+    if (
+      input.projectId === undefined &&
+      orchestrator &&
+      (needsSourceRoot || projectRoot !== undefined)
+    ) {
       const target = await orchestrator.resolveExecutionTarget(
         projectRoot === undefined ? {} : { projectRoot },
       );
       if (target.ok) {
-        const targetData = target.data as { destinationRoot: string; projectRoot?: string };
-        destinationRoot = targetData.destinationRoot;
-        projectRoot = targetData.projectRoot;
+        const targetData = target.data as {
+          destinationRoot: string;
+          projectRoot?: string;
+          lintProfile?: "postgres";
+        };
+        lintProfile = targetData.lintProfile;
+        if (needsSourceRoot) {
+          destinationRoot = targetData.destinationRoot;
+          projectRoot = targetData.projectRoot;
+        }
       } else {
         contextFailure = `${target.error.code}: ${target.error.message}`;
       }
@@ -153,7 +172,7 @@ export class VbaFormsLintAdapter {
       return failureResult(targets.error);
     }
 
-    const diagnostics: LintDiagnostic[] = [];
+    const diagnostics: Array<LintDiagnostic | PostgresFinding> = [];
     let formsScanned = 0;
 
     for (const target of targets.targets) {
@@ -215,6 +234,14 @@ export class VbaFormsLintAdapter {
         { rules, strict: input.strict === true },
       );
       diagnostics.push(...result.diagnostics);
+      if (lintProfile === "postgres" && target.clsPath !== undefined) {
+        const findings = lintPostgresVba(clsSource, target.clsPath);
+        diagnostics.push(
+          ...findings.map((finding) =>
+            input.strict === true ? { ...finding, severity: "error" as const } : finding,
+          ),
+        );
+      }
     }
 
     const summary = summarize(diagnostics, formsScanned);
@@ -452,7 +479,7 @@ function normalizeRules(input: LintRuleId[] | undefined): LintRuleId[] {
   return input.filter((r): r is LintRuleId => valid.has(r));
 }
 
-function summarize(diagnostics: LintDiagnostic[], formsScanned: number) {
+function summarize(diagnostics: Array<LintDiagnostic | PostgresFinding>, formsScanned: number) {
   let errorsCount = 0;
   let warningsCount = 0;
   let infoCount = 0;

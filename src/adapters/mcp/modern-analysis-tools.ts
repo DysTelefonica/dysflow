@@ -7,6 +7,11 @@ import {
   successResult,
 } from "../../core/contracts/index.js";
 import {
+  lintPostgresVba,
+  POSTGRES_RULES,
+  type PostgresRule,
+} from "../../core/services/postgres-vba-lint.js";
+import {
   lintVbaModule,
   type VbaModuleLintDiagnostic,
   type VbaModuleLintReport,
@@ -76,7 +81,7 @@ import { validateInput } from "./validator.js";
 async function resolveModuleSource(
   destinationRoot: string | undefined,
   moduleName: string,
-): Promise<string | undefined> {
+): Promise<{ source: string; file: string } | undefined> {
   if (destinationRoot === undefined) return undefined;
   if (isPathLikeModuleName(moduleName)) return undefined;
 
@@ -91,7 +96,7 @@ async function resolveModuleSource(
   for (const candidate of candidates) {
     try {
       //lint:ignore -- node:fs promises are adapter-layer I/O; core stays pure
-      return await readFile(candidate, "utf-8");
+      return { source: await readFile(candidate, "utf-8"), file: candidate };
     } catch {
       // Not found at this path — try the next candidate.
     }
@@ -167,10 +172,10 @@ async function resolveVbaSourceFile(
   source: string | undefined,
   destinationRoot: string | undefined,
   accessContextResolver: McpAccessContextResolver,
-): Promise<string | undefined> {
+): Promise<{ source: string; file: string } | undefined> {
   // Inline source is always honored — the caller provided the bytes, there
   // is nothing on disk to validate.
-  if (source !== undefined) return source;
+  if (source !== undefined) return { source, file: moduleName };
 
   // Pull projectId out of input if present — when absent, we must strip
   // destinationRoot before context resolution to prevent a caller from
@@ -212,8 +217,25 @@ async function resolveVbaSourceFile(
   return await resolveModuleSource(configuredRoot, moduleName);
 }
 
+function withPostgresDiagnostics(report: VbaModuleLintReport, source: string, file: string) {
+  const findings = lintPostgresVba(source, file);
+  const rules = Object.keys(POSTGRES_RULES) as PostgresRule[];
+  const diagnostics = { ...report.diagnostics };
+  const postgresDiagnostics = Object.fromEntries(
+    rules.map((rule) => [rule, findings.filter((finding) => finding.rule === rule)]),
+  );
+  return {
+    ...report,
+    rules: [...report.rules, ...rules],
+    diagnostics: { ...diagnostics, ...postgresDiagnostics },
+    isClean: report.isClean && findings.length === 0,
+    flatDiagnostics: [...report.flatDiagnostics, ...findings],
+    summary: { ...report.summary, warnings: report.summary.warnings + findings.length },
+  };
+}
+
 type ProcedureSourceResolution =
-  | { ok: true; source: string | undefined }
+  | { ok: true; source: string | undefined; file?: string }
   | { ok: false; response: McpToolResult };
 
 type BinaryModulesResolution =
@@ -334,16 +356,14 @@ async function resolveProcedureSource(
   services: DysflowMcpServices,
 ): Promise<ProcedureSourceResolution> {
   if (source !== "binary") {
-    return {
-      ok: true,
-      source: await resolveVbaSourceFile(
-        input,
-        moduleName,
-        source,
-        destinationRoot,
-        accessContextResolver,
-      ),
-    };
+    const resolved = await resolveVbaSourceFile(
+      input,
+      moduleName,
+      source,
+      destinationRoot,
+      accessContextResolver,
+    );
+    return resolved === undefined ? { ok: true, source: undefined } : { ok: true, ...resolved };
   }
 
   const inspected = await inspectBinaryModules(input, services, moduleName);
@@ -1402,8 +1422,16 @@ export function createModernAnalysisTools(
         }
 
         const reportEnvelope = mergeLintReports(report, projectDiagnostics, projectLintRequested);
+        const postgresReport =
+          projectContext.ok && projectContext.data.lintProfile === "postgres"
+            ? withPostgresDiagnostics(
+                reportEnvelope,
+                resolvedSource,
+                sourceResolution.file ?? module,
+              )
+            : reportEnvelope;
         return {
-          content: [{ type: "text", text: JSON.stringify(reportEnvelope) }],
+          content: [{ type: "text", text: JSON.stringify(postgresReport) }],
           isError: false,
           ok: true,
         };

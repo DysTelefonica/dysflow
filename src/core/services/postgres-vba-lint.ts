@@ -1,0 +1,406 @@
+export const POSTGRES_RULES = {
+  PG001: [
+    "Max + 1 can issue duplicate identifiers.",
+    "Use AltaConID or a database-generated identifier.",
+  ],
+  PG002: [
+    "LIKE uses Access wildcards.",
+    "Use ALIKE with ANSI wildcards for ACE, or LIKE with ANSI wildcards for PostgreSQL.",
+  ],
+  PG003: [
+    "SQL uses an Access date literal or an interpolated date.",
+    "Bind a date parameter or use the SqlFechaIso recipe.",
+  ],
+  PG004: [
+    "SQL invokes an Access date/time function.",
+    "Use a SQL-standard date/time expression or bind the value.",
+  ],
+  PG005: [
+    "A recordset field can be Null when assigned to a Boolean.",
+    "Use Nz with an explicit Boolean default before assigning.",
+  ],
+  PG006: [
+    "An editing recordset was opened without dbSeeChanges.",
+    "Pass dbSeeChanges in the DAO OpenRecordset Options argument.",
+  ],
+  PG007: [
+    "The query reads the Access system catalog.",
+    "Use a portable catalog interface instead of querying MSysObjects.",
+  ],
+  PG008: [
+    "Concatenated text in a write can exceed the Access limit.",
+    "Bind the text as a parameter instead of concatenating it.",
+  ],
+} as const;
+
+export type PostgresRule = keyof typeof POSTGRES_RULES;
+export type PostgresFinding = {
+  rule: PostgresRule;
+  severity: "warning" | "error";
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+  fix: string;
+};
+
+type Statement = { code: string; literals: string[]; line: number };
+
+// Keep strings as indexed placeholders so VBA-looking text inside them is
+// never mistaken for a statement. Comments and statement separators are only
+// recognized outside strings.
+function statements(source: string): Statement[] {
+  const result: Statement[] = [];
+  let code = "";
+  let literals: string[] = [];
+  let start = 1;
+  const flush = () => {
+    if (code.trim()) result.push({ code: code.trim(), literals, line: start });
+    code = "";
+    literals = [];
+  };
+  for (const [index, raw] of source.split(/\r\n|\n|\r/).entries()) {
+    if (!code) start = index + 1;
+    for (let i = 0; i < raw.length; i++) {
+      const char = raw[i];
+      if (char === "'" || (!code.trim() && /^Rem(?:\s|$)/i.test(raw.slice(i)))) break;
+      if (char === ":" && raw[i + 1] !== "=") {
+        flush();
+        start = index + 1;
+      } else if (char === '"') {
+        let value = "";
+        for (++i; i < raw.length; i++) {
+          if (raw[i] === '"') {
+            if (raw[i + 1] !== '"') break;
+            i++;
+          }
+          value += raw[i];
+        }
+        code += `\uE000${literals.push(value) - 1}\uE001`;
+      } else {
+        code += char;
+      }
+    }
+    if (/\s_$/.test(code.trimEnd())) code = code.trimEnd().slice(0, -1);
+    else flush();
+  }
+  flush();
+  return result;
+}
+
+const NAME = "[a-z_][a-z0-9_]*";
+const PLACEHOLDER = /\uE000(\d+)\uE001/g;
+const SQL_START = /^\s*(?:SELECT|UPDATE|INSERT|DELETE|TRANSFORM)\b/i;
+const SQL_SINK = /(?:\b(?:Execute|RunSQL|OpenRecordset|CreateQueryDef)\s*\(?|\.SQL\s*=)\s*$/i;
+const VBA_OPEN = new RegExp(`^Set\\s+(${NAME})\\s*=.*\\bOpenRecordset\\s*\\(`, "i");
+const VBA_EDIT = new RegExp(`^(${NAME}|)\\.(?:AddNew|Edit)\\b`, "i");
+const VBA_WITH = new RegExp(`^With\\s+(${NAME})$`, "i");
+const RECORDSET_FIELD = new RegExp(
+  `^(?:${NAME})?(?:\\s*!\\s*(?:${NAME}|\\[[^\\]]+\\])|\\s*\\.Fields\\s*\\()|^${NAME}\\s*\\(\\s*\\uE000`,
+  "i",
+);
+
+type SqlPart = { text: string } | { expression: string };
+type Query = { origin: Statement; parts: SqlPart[]; text: string };
+
+function splitSqlParts(code: string, literals: readonly string[]): SqlPart[] {
+  const parts: SqlPart[] = [];
+  let start = 0;
+  let depth = 0;
+  const add = (end: number) => {
+    const piece = code.slice(start, end).trim();
+    const literal = /^\uE000(\d+)\uE001$/.exec(piece);
+    if (literal?.[1] !== undefined) parts.push({ text: literals[Number(literal[1])] ?? "" });
+    else if (piece) parts.push({ expression: piece });
+  };
+  for (let index = 0; index < code.length; index++) {
+    const char = code[index];
+    if (char === "(") depth++;
+    else if (char === ")") {
+      if (depth === 0) {
+        add(index);
+        return parts;
+      }
+      depth--;
+    } else if (depth === 0 && char === "&") {
+      add(index);
+      start = index + 1;
+    } else if (depth === 0 && char === ",") {
+      add(index);
+      return parts;
+    }
+  }
+  add(code.length);
+  return parts;
+}
+
+function makeQuery(origin: Statement, parts: SqlPart[]): Query {
+  return { origin, parts, text: parts.map((part) => ("text" in part ? part.text : " ")).join("") };
+}
+
+function usedSql(rows: Statement[]) {
+  const assignments = new Map<string, Query>();
+  const queryDefs = new Map<string, Query>();
+  const used = new Map<Statement, Query[]>();
+  const atSink = new Map<Statement, Query>();
+  const markUsed = (row: Statement, query: Query) => {
+    atSink.set(row, query);
+    const queries = used.get(query.origin) ?? [];
+    if (!queries.includes(query)) used.set(query.origin, [...queries, query]);
+  };
+  for (const row of rows) {
+    if (/^End (?:Sub|Function|Property)\b/i.test(row.code)) {
+      assignments.clear();
+      queryDefs.clear();
+    }
+    const first = row.code.match(PLACEHOLDER)?.[0];
+    const firstIndex = first === undefined ? -1 : row.code.indexOf(first);
+    const prefix = firstIndex < 0 ? "" : row.code.slice(0, firstIndex);
+    const literal = first === undefined ? "" : (row.literals[Number(first.slice(1, -1))] ?? "");
+    const assignment = /^(?:Let\s+)?([a-z_]\w*)\s*=\s*(.*)$/i.exec(row.code);
+    const name = assignment?.[1]?.toLowerCase();
+    const rhs = assignment?.[2];
+    if (name && rhs !== undefined) {
+      const previous = assignments.get(name);
+      const appended = /^([a-z_]\w*)\s*&\s*(.*)$/i.exec(rhs);
+      if (previous && appended?.[1]?.toLowerCase() === name && appended[2] !== undefined) {
+        assignments.set(
+          name,
+          makeQuery(previous.origin, [
+            ...previous.parts,
+            ...splitSqlParts(appended[2], row.literals),
+          ]),
+        );
+        continue;
+      }
+      assignments.delete(name);
+    }
+    if (SQL_START.test(literal)) {
+      const query = makeQuery(row, splitSqlParts(row.code.slice(firstIndex), row.literals));
+      if (SQL_SINK.test(prefix) || /\bCreateQueryDef\s*\(/i.test(prefix)) markUsed(row, query);
+      else if (name && rhs?.startsWith(first ?? "")) assignments.set(name, query);
+    }
+    const queryDef =
+      /^Set\s+([a-z_]\w*)\s*=.*\bCreateQueryDef\s*\(\s*\uE000\d+\uE001\s*,\s*([a-z_]\w*)\s*\)/i.exec(
+        row.code,
+      );
+    if (queryDef?.[1] && queryDef[2]) {
+      const query = assignments.get(queryDef[2].toLowerCase());
+      if (query) {
+        queryDefs.set(queryDef[1].toLowerCase(), query);
+        markUsed(row, query);
+      }
+    }
+    const variable =
+      /(?:\b(?:Execute|RunSQL|OpenRecordset)\s*\(?|\.SQL\s*=)\s*([a-z_]\w*)(?=\s*(?:[,)]|$))/i
+        .exec(row.code)?.[1]
+        ?.toLowerCase();
+    const receiver = /\b([a-z_]\w*)\.OpenRecordset\s*\(/i.exec(row.code)?.[1]?.toLowerCase();
+    const bound =
+      (variable === undefined ? undefined : assignments.get(variable)) ??
+      (receiver === undefined ? undefined : queryDefs.get(receiver));
+    if (bound) markUsed(row, bound);
+  }
+  return { used, atSink };
+}
+
+// Mask SQL values before checking identifiers, operators, and function calls.
+// LIKE and date literals are the only checks that need unmasked tokens.
+const SQL_VALUE = /'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
+
+function isDateExpression(expression: string, dates: ReadonlySet<string>): boolean {
+  return (
+    /^(?:Now|Date|Time|DateSerial|CDate|SqlFechaIso)\s*\(/i.test(expression) ||
+    dates.has(expression.toLowerCase())
+  );
+}
+
+function hasLongTextInterpolation(parts: SqlPart[], dates: ReadonlySet<string>): boolean {
+  let quoted = false;
+  let interpolated = false;
+  let maxLength = 0;
+  for (const part of parts) {
+    if ("expression" in part) {
+      if (quoted) {
+        const expression = part.expression;
+        const bound = /^Left\$?\s*\(.*?,\s*(\d+)\s*\)$/i.exec(expression)?.[1];
+        maxLength += isDateExpression(expression, dates) ? 32 : bound ? Number(bound) : Infinity;
+        interpolated = true;
+      }
+      continue;
+    }
+    for (let i = 0; i < part.text.length; i++) {
+      if (part.text[i] === "'") {
+        if (quoted && part.text[i + 1] === "'") {
+          i++;
+          maxLength++;
+          continue;
+        }
+        if (quoted && interpolated && maxLength > 255) return true;
+        quoted = !quoted;
+        maxLength = 0;
+        interpolated = false;
+      } else if (quoted) maxLength++;
+    }
+  }
+  return false;
+}
+
+function sqlRules(query: Query, dates: ReadonlySet<string>): PostgresRule[] {
+  const hits: PostgresRule[] = [];
+  const { text: sql, parts } = query;
+  const context = sql.replace(SQL_VALUE, (value) => " ".repeat(value.length));
+  const interpolatedDate = parts.some(
+    (part) =>
+      "expression" in part &&
+      isDateExpression(part.expression, dates) &&
+      !/^SqlFechaIso\s*\(/i.test(part.expression),
+  );
+  if (/\bMax\s*\([^)]*\)\s*\+\s*1\b/i.test(context)) hits.push("PG001");
+  for (const match of context.matchAll(/\bLIKE\b/gi)) {
+    if (
+      /^\s*(['"])(?:(?!\1).)*[*?#](?:(?!\1).)*\1/.test(sql.slice(match.index + match[0].length))
+    ) {
+      hits.push("PG002");
+      break;
+    }
+  }
+  if (/#(?=[^#]*\d)[\p{L}\d /:.,-]+#/u.test(context) || interpolatedDate || /#\s+#/.test(context))
+    hits.push("PG003");
+  if (/\b(?:Now|Date|Time)\s*\(\s*\)/i.test(context)) hits.push("PG004");
+  if (/\b(?:FROM|JOIN)\s+\[?MSysObjects\b/i.test(context)) hits.push("PG007");
+  if (/^\s*(?:UPDATE|INSERT)\b/i.test(sql) && hasLongTextInterpolation(parts, dates))
+    hits.push("PG008");
+  return hits;
+}
+
+export function lintPostgresVba(source: string, file: string): PostgresFinding[] {
+  const rows = statements(source);
+  const sql = usedSql(rows);
+  const findings = new Map<string, PostgresFinding>();
+  const globalTypes = new Map<string, string>();
+  const localTypes = new Map<string, string>();
+  const booleanProperties = new Set(
+    rows.flatMap(({ code }) => {
+      const property = /\bProperty\s+Let\s+([a-z_]\w*)\s*\(.*\bAs\s+Boolean\s*\)$/i.exec(code);
+      return property?.[1] === undefined ? [] : [property[1].toLowerCase()];
+    }),
+  );
+  const maxRecordsets = new Set<string>();
+  const maxValues = new Set<string>();
+  const open = new Map<string, Statement>();
+  const withStack: string[] = [];
+  let procedure = "";
+  const add = (row: Statement, rule: PostgresRule) => {
+    const [message, fix] = POSTGRES_RULES[rule];
+    findings.set(`${row.line}:${rule}`, {
+      rule,
+      severity: "warning",
+      file,
+      line: row.line,
+      column: 1,
+      message,
+      fix,
+    });
+  };
+
+  for (const row of rows) {
+    const code = row.code;
+    const entry =
+      /^(?:(?:Public|Private|Friend|Static)\s+)*(?:Sub|Function|Property\s+(?:Get|Let|Set))\s+([a-z_]\w*)/i.exec(
+        code,
+      );
+    if (entry?.[1]) procedure = entry[1].toLowerCase();
+    if (/^End (?:Sub|Function|Property)\b/i.test(code)) {
+      procedure = "";
+      localTypes.clear();
+      maxRecordsets.clear();
+      maxValues.clear();
+      open.clear();
+      withStack.length = 0;
+    }
+    if (/^(?:Dim|Private|Public|Static)\s/i.test(code) || entry) {
+      const declaration = entry ? (/\((.*)\)/.exec(code)?.[1] ?? "") : code;
+      for (const declared of declaration.matchAll(/\b([a-z_]\w*)\s+As\s+([a-z_]\w*)/gi)) {
+        if (declared[1] && declared[2]) {
+          (procedure ? localTypes : globalTypes).set(
+            declared[1].toLowerCase(),
+            declared[2].toLowerCase(),
+          );
+        }
+      }
+    }
+    for (const query of sql.used.get(row) ?? []) {
+      const types = new Map([...globalTypes, ...localTypes]);
+      const dates = new Set([...types].filter(([, type]) => type === "date").map(([name]) => name));
+      for (const rule of sqlRules(query, dates)) {
+        if (rule !== "PG001" || procedure !== "altaconid") add(row, rule);
+      }
+    }
+    const executable = code.replace(/^If\b.+?\bThen\s+/i, "");
+    const assignment = /^(?:Let\s+)?(Me\.)?([a-z_]\w*)\s*=\s*(.*)$/i.exec(executable);
+    if (assignment?.[2] && assignment[3]) {
+      const name = assignment[2].toLowerCase();
+      const expression = assignment[3];
+      const type = assignment[1]
+        ? globalTypes.get(name)
+        : (localTypes.get(name) ?? globalTypes.get(name));
+      const isBoolean =
+        type === "boolean" || (Boolean(assignment[1]) && booleanProperties.has(name));
+      if (isBoolean && RECORDSET_FIELD.test(expression)) add(row, "PG005");
+      const incremented = /\b([a-z_]\w*)\s*\+\s*1\b/i.exec(expression)?.[1]?.toLowerCase();
+      const incrementedField =
+        /\b([a-z_]\w*)\s*(?:!\s*\w+|(?:\.Fields)?\s*\(\s*\uE000\d+\uE001\s*\))\s*\+\s*1\b/i
+          .exec(expression)?.[1]
+          ?.toLowerCase();
+      if (
+        procedure !== "altaconid" &&
+        (/\bDMax\s*\([^)]*\)\s*\+\s*1\b/i.test(expression) ||
+          (incremented !== undefined && maxValues.has(incremented)) ||
+          (incrementedField !== undefined && maxRecordsets.has(incrementedField)))
+      )
+        add(row, "PG001");
+      const valueSource = /^(?:Nz\s*\(\s*)?([a-z_]\w*)\s*(?:!|\.Fields\b|\()/i
+        .exec(expression)?.[1]
+        ?.toLowerCase();
+      if (
+        /^(?:Nz\s*\(\s*)?DMax\s*\(/i.test(expression) ||
+        maxRecordsets.has(
+          valueSource ??
+            (/^(?:Nz\s*\(\s*)?(?:!|\.Fields\b)/i.test(expression) ? (withStack.at(-1) ?? "") : ""),
+        )
+      )
+        maxValues.add(name);
+      else maxValues.delete(name);
+    }
+    const recordset = VBA_OPEN.exec(executable)?.[1]?.toLowerCase();
+    if (recordset) {
+      if (/\bdbSeeChanges\b/i.test(code)) open.delete(recordset);
+      else open.set(recordset, row);
+      const query = sql.atSink.get(row)?.text;
+      if (query !== undefined && /^\s*SELECT\s+MAX\s*\(/i.test(query)) maxRecordsets.add(recordset);
+      else maxRecordsets.delete(recordset);
+    } else {
+      const reassigned = /^Set\s+([a-z_]\w*)\s*=/i.exec(executable)?.[1]?.toLowerCase();
+      if (reassigned) {
+        open.delete(reassigned);
+        maxRecordsets.delete(reassigned);
+      }
+    }
+    const withRecordset = VBA_WITH.exec(code)?.[1]?.toLowerCase();
+    if (/^With\b/i.test(code)) withStack.push(withRecordset ?? "");
+    if (/^End With\b/i.test(code)) withStack.pop();
+    const receiver = VBA_EDIT.exec(executable)?.[1]?.toLowerCase();
+    if (receiver !== undefined) {
+      const declaration = open.get(receiver || withStack.at(-1) || "");
+      if (declaration) add(declaration, "PG006");
+    }
+    if (
+      /\bOpenRecordset\s*\(\s*\uE000\d+\uE001/i.test(code) &&
+      /^\[?MSysObjects\]?$/i.test(row.literals[0] ?? "")
+    ) {
+      add(row, "PG007");
+    }
+  }
+  return [...findings.values()].sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
+}

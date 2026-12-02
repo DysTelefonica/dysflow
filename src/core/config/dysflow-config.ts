@@ -84,6 +84,7 @@ export type DysflowProjectCapabilities = {
    * `LINT_SUPPRESSED` info diagnostic so the suppression is auditable.
    */
   lint?: {
+    profile?: "postgres";
     rules?: Readonly<Partial<Record<LintRuleId, LintRuleOverride>>>;
     /**
      * Issue #789 — sub-flags that live INSIDE a single lint rule.
@@ -224,6 +225,7 @@ export type DysflowConfig = {
    * config has no `capabilities.lint` block.
    */
   lintRulesOverride?: Readonly<Partial<Record<LintRuleId, LintRuleOverride>>>;
+  lintProfile?: "postgres";
   /**
    * Issue #789 — opt-in flag for the historical strict (error) severity
    * of the `identifier-safety` non-ASCII check. Default `false` so
@@ -1069,6 +1071,7 @@ function buildProjectConfig(
     allowedProcedures: capabilitiesAllowedProcedures,
     procedureStrictMode,
     lintRulesOverride,
+    lintProfile,
     writeExecutionPolicy,
     lintIdentifierSafetyStrict,
     invocationTelemetryEnabled,
@@ -1103,6 +1106,7 @@ function buildProjectConfig(
     // #731 — per-rule lint overrides from `capabilities.lint.rules`.
     // Undefined when the project config has no lint block.
     ...(lintRulesOverride !== undefined ? { lintRulesOverride } : {}),
+    ...(lintProfile !== undefined ? { lintProfile } : {}),
     // #779 — risk-based write-execution policy. Defaults to
     // `safe-by-default` when the field is absent.
     writeExecutionPolicy,
@@ -1446,6 +1450,7 @@ function resolveCapabilities(raw: DysflowProjectConfig): OperationResult<{
    * findings are unaffected by this flag.
    */
   lintIdentifierSafetyStrict: boolean;
+  lintProfile?: "postgres";
   /** Issue #1197 — local invocation telemetry is on unless explicitly disabled. */
   invocationTelemetryEnabled: boolean;
 }> {
@@ -1494,6 +1499,7 @@ function resolveCapabilities(raw: DysflowProjectConfig): OperationResult<{
     // silently re-arm the gate a project deliberately left default-allow.
     procedureStrictMode: capabilities?.procedures?.strictMode === true,
     lintRulesOverride: normalizeLintRulesOverride(capabilities?.lint?.rules),
+    ...(capabilities?.lint?.profile === "postgres" ? { lintProfile: "postgres" as const } : {}),
     writeExecutionPolicy,
     lintIdentifierSafetyStrict: capabilities?.lint?.identifierSafety?.strictNonAscii === true,
     invocationTelemetryEnabled: capabilities?.telemetry?.invocations !== false,

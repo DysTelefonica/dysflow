@@ -714,6 +714,7 @@ function successAccessContext(config: DysflowConfig, cwd = process.cwd()) {
     projectRoot: config.projectRoot ?? cwd,
     destinationRoot: config.destinationRoot,
     backendPath: config.backendPath,
+    ...(config.lintProfile === undefined ? {} : { lintProfile: config.lintProfile }),
   });
 }
 
