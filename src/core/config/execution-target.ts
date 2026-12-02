@@ -41,6 +41,7 @@ export type ExecutionTarget = Omit<
     | "destinationRoot"
     | "projectRoot"
     | "projectId"
+    | "lintProfile"
     | "configSource"
     | "timeoutMs"
   >,

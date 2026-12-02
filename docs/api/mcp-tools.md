@@ -424,6 +424,12 @@ never mutates files.
   - `projectId`, `contextId`, `destinationRoot`, `projectRoot` (optional context/overrides)
 * **Returns**: `{ module, rules, isClean, diagnostics, flatDiagnostics, summary }`, where `diagnostics` groups findings by rule name, `flatDiagnostics` is a flat array for backward compatibility, and `summary` counts `errors` and `warnings`.
 
+The [PostgreSQL compatibility profile](../SETUP.md#postgresql-compatibility-lint)
+adds PG001–PG008 to the lint report. Each finding has
+`rule`, `severity`, `file`, `line`, and `fix`.
+
+For inline or binary source, `file` is the module name.
+
 ### `resolve_project`
 Read `.dysflow/project.json` from the supplied `cwd` and return a structured diagnosis. It never writes files, opens Access, or spawns PowerShell.
 
@@ -883,6 +889,9 @@ Empty or whitespace-only names and either bracket character are rejected before 
 * **`compare_form`**: Compare two version-controlled `.form.txt` files and return a structured drift report (added/removed controls, changed properties, layout-bound changes), each classified as actionable or noise against the FORM_NOISE_KEYS floor (Checksum, PrtDevMode*, PrtDevNames*, PrtMip, RecSrcDt, LayoutCached*, PublishOption, NoSaveCTIWhenDisabled, NameMap, GUID). Works offline — Access is not required. Read-only.
   - Parameters: `sourcePath`/`path` (string, left `.form.txt` file), `targetPath` (string, right `.form.txt` file). The legacy `target` path alias remains accepted for compatibility, but is deprecated; role-shaped values (`frontend`, `backend`, `auto`) are rejected with guidance to use `targetPath`.
 * **`lint_form_code`**: Static-analyze a form/report `.cls` against its parsed `.form.txt` without opening Access.
+  The selected project's [PostgreSQL profile](../SETUP.md#postgresql-compatibility-lint)
+  also checks its `.cls` for PG001–PG008. As with other warnings, `strict: true`
+  elevates these findings to errors.
   - Parameters: `formName` or `moduleNames` (optional), `rules` (array, optional), `strict` (boolean, optional), `destinationRoot`/`sourceRoot` (optional overrides; without them the source root comes from `projectId` or from the project at `cwd`, #1992)
 * **`form_add_control`**: Add one control to a version-controlled `.form.txt` through FormIR. Defaults to dry-run; `apply:true` writes the source and requires the `import_modules` LoadFromText gate to pass.
   - Parameters: `sourcePath`, `controlName`, `controlType`, `properties` (optional), `targetSectionName` (optional), `dryRun`, `apply`

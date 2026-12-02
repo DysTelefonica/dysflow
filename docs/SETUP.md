@@ -156,6 +156,43 @@ dysflow doctor
 
 Keep secrets in environment variables, not in the committed project file.
 
+### PostgreSQL compatibility lint
+
+For an Access project with PostgreSQL-linked tables, add
+`"profile": "postgres"` under `capabilities.lint` in
+`.dysflow/project.json`. Merge it into the existing configuration:
+
+```json
+{
+  "capabilities": {
+    "lint": { "profile": "postgres" }
+  }
+}
+```
+
+Run [`lint_module`](api/mcp-tools.md#lint_module) on a module or
+[`lint_form_code`](api/mcp-tools.md#4-gui--forms) on a form or report.
+
+The profile adds warnings without changing existing lint rules. Omit
+`profile` to leave the lint output unchanged.
+
+| Rule | Reports |
+|---|---|
+| PG001 | `Max + 1` ID generation outside `AltaConID` |
+| PG002 | Access wildcards in SQL `LIKE` patterns |
+| PG003 | Access date literals or dates interpolated into SQL |
+| PG004 | `Now()`, `Date()`, or `Time()` inside SQL |
+| PG005 | Direct recordset field assignment to a Boolean without `Nz` |
+| PG006 | An editing DAO recordset opened without `dbSeeChanges` |
+| PG007 | Reads from `MSysObjects` |
+| PG008 | Concatenated text in a SQL write that may exceed 255 characters |
+
+This is a source-only check. It does not execute SQL, inspect the schema, or
+rewrite code.
+
+It can miss SQL assembled across procedures. Check findings against the actual
+execution path before changing a query.
+
 ### Select the advertised MCP tool surface
 
 The stdio server advertises the 71-tool core surface by default. It includes bootstrap,
