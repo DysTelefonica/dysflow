@@ -218,6 +218,29 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     ]);
   });
 
+  it("covers QueryDef Options, CreateQueryDef inline SQL, Nz(DMax)+1 and escaped LIKE", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(`Set qdf = db.CreateQueryDef("", "SELECT Now() AS Stamp FROM Users")
+    Set rs = qdf.OpenRecordset(dbOpenDynaset, dbSeeChanges)
+    rs.Edit
+    Set rs = qdf.OpenRecordset(dbOpenDynaset)
+    rs.Edit
+    nextId = Nz(DMax("ID", "Users"), 0) + 1
+    db.Execute "DELETE FROM Users WHERE Surname LIKE 'O''Brien*'"`);
+    const expected = [
+      { rule: "PG001", line: 9 },
+      { rule: "PG002", line: 10 },
+      { rule: "PG004", line: 4 },
+      { rule: "PG006", line: 7 },
+    ];
+    const brief = (findings: Finding[]) =>
+      postgres(findings)
+        .map(({ rule, line }) => ({ rule, line }))
+        .sort((a, b) => a.rule.localeCompare(b.rule));
+    expect(brief(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual(expected);
+    expect(brief((await reportForm(code)).diagnostics)).toEqual(expected);
+  });
+
   it("reports the managed filename and line for a continued SQL assignment", async () => {
     await configure({ profile: "postgres" });
     const modules = join(destinationRoot, "modules");

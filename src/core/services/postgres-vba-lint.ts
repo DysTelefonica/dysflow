@@ -101,7 +101,9 @@ const RECORDSET_FIELD = new RegExp(
 );
 const INDEXED_FIELD = /^([a-z_]\w*)\s*\(\s*\uE000\d+\uE001\s*\)/i;
 
-function guaranteesSeeChanges(args: string): boolean {
+// Options is the third OpenRecordset argument on Database and Connection, but
+// the second on QueryDef, TableDef and Recordset receivers.
+function guaranteesSeeChanges(args: string, optionsIndex: number): boolean {
   const parameters = [];
   let start = 0;
   let depth = 0;
@@ -116,7 +118,7 @@ function guaranteesSeeChanges(args: string): boolean {
     }
   }
   const named = parameters.find((part) => /^Options\s*:=/i.test(part));
-  const positional = parameters[2];
+  const positional = parameters[optionsIndex];
   if (!named && positional?.includes(":=")) return false;
   const options = named?.replace(/^Options\s*:=\s*/i, "") ?? positional ?? "";
   // Only accept an OR of atoms. A flag inside a call, And, or Xor does not
@@ -194,8 +196,12 @@ function usedSql(rows: Statement[]) {
       assignments.clear();
       queryDefs.clear();
     }
-    const first = row.code.match(PLACEHOLDER)?.[0];
-    const firstIndex = first === undefined ? -1 : row.code.indexOf(first);
+    // CreateQueryDef(Name, SQLText): skip a literal name to reach the SQL text.
+    const namedDef = /^.*\bCreateQueryDef\s*\(\s*\uE000\d+\uE001\s*,\s*(?=\uE000)/i.exec(
+      row.code,
+    )?.[0];
+    const first = row.code.slice(namedDef?.length ?? 0).match(PLACEHOLDER)?.[0];
+    const firstIndex = first === undefined ? -1 : row.code.indexOf(first, namedDef?.length ?? 0);
     const prefix = firstIndex < 0 ? "" : row.code.slice(0, firstIndex);
     const literal = first === undefined ? "" : (row.literals[Number(first.slice(1, -1))] ?? "");
     const assignment = /^(?:Let\s+)?([a-z_]\w*)\s*=\s*(.*)$/i.exec(row.code);
@@ -299,8 +305,11 @@ function sqlRules(query: Query, dates: ReadonlySet<string>): PostgresRule[] {
   );
   if (/\bMax\s*\([^)]*\)\s*\+\s*1\b/i.test(context)) hits.push("PG001");
   for (const match of context.matchAll(/\bLIKE\b/gi)) {
+    // A doubled quote is an escaped quote inside the pattern, not its end.
     if (
-      /^\s*(['"])(?:(?!\1).)*[*?#](?:(?!\1).)*\1/.test(sql.slice(match.index + match[0].length))
+      /^\s*(['"])(?:\1\1|(?!\1).)*[*?#](?:\1\1|(?!\1).)*\1/.test(
+        sql.slice(match.index + match[0].length),
+      )
     ) {
       hits.push("PG002");
       break;
@@ -408,7 +417,9 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
           ?.toLowerCase();
       if (
         procedure !== "altaconid" &&
-        (/\bDMax\s*\([^)]*\)\s*\+\s*1\b/i.test(expression) ||
+        (/\b(?:DMax\s*\([^)]*\)|Nz\s*\(\s*DMax\s*\([^)]*\)\s*(?:,[^)]*)?\))\s*\+\s*1\b/i.test(
+          expression,
+        ) ||
           (incremented !== undefined && maxValues.has(incremented)) ||
           (incrementedField !== undefined && maxRecordsets.has(incrementedField)))
       )
@@ -430,7 +441,14 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
     const recordset = opening?.[1]?.toLowerCase();
     if (opening && recordset) {
       openedRecordsets.add(recordset);
-      if (guaranteesSeeChanges(executable.slice(opening[0].length))) open.delete(recordset);
+      const source = /\b([a-z_]\w*)\s*\.\s*OpenRecordset\s*\(/i
+        .exec(executable)?.[1]
+        ?.toLowerCase();
+      const sourceType =
+        source === undefined ? undefined : (localTypes.get(source) ?? globalTypes.get(source));
+      const optionsIndex = /^(?:querydef|tabledef|recordset)$/.test(sourceType ?? "") ? 1 : 2;
+      if (guaranteesSeeChanges(executable.slice(opening[0].length), optionsIndex))
+        open.delete(recordset);
       else open.set(recordset, row);
       const query = sql.atSink.get(row)?.text;
       if (query !== undefined && /^\s*SELECT\s+MAX\s*\(/i.test(query)) maxRecordsets.add(recordset);
@@ -438,6 +456,8 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
     } else {
       const reassigned = /^Set\s+([a-z_]\w*)\s*=/i.exec(executable)?.[1]?.toLowerCase();
       if (reassigned) {
+        if (/\b(?:CreateQueryDef\s*\(|QueryDefs\s*[(!])/i.test(executable))
+          localTypes.set(reassigned, "querydef");
         openedRecordsets.delete(reassigned);
         open.delete(reassigned);
         maxRecordsets.delete(reassigned);
