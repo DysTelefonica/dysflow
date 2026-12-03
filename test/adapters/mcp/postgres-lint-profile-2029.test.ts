@@ -194,6 +194,28 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
   });
 
+  it("detects unsafe interpolation in a parenthesized ALIKE operand", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(
+      `db.Execute "SELECT * FROM Users WHERE surname ALIKE ('%" & txtBuscar & "%')"`,
+    );
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([
+      expect.objectContaining({ rule: "PG009", line: 4 }),
+    ]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([
+      expect.objectContaining({ rule: "PG009", line: 4 }),
+    ]);
+  });
+
+  it("allows nested escape calls with parentheses inside VBA string arguments", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(
+      `db.Execute "SELECT * FROM Users WHERE surname ALIKE '" & SqlAlikeContiene(Replace(txtBuscar, ")", "")) & "'"`,
+    );
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
+    expect(postgres((await reportForm(code, { strict: true })).diagnostics)).toEqual([]);
+  });
+
   it("limits ALIKE interpolation checks to the pattern", async () => {
     await configure({ profile: "postgres" });
     const code = source(

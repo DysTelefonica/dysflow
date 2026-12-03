@@ -297,6 +297,7 @@ function hasLongTextInterpolation(parts: SqlPart[], dates: ReadonlySet<string>):
   return false;
 }
 
+// statements() has already masked the VBA string literals in this expression.
 function callsAlikeEscapeHelper(expression: string, helper: string): boolean {
   const opening = /^([a-z_]\w*)\s*\(/i.exec(expression);
   if (!opening || opening[1]?.toLowerCase() !== helper.toLowerCase()) return false;
@@ -312,10 +313,11 @@ function hasUnescapedAlikeInterpolation(query: Query, context: string, escapeHel
   const patterns = [...context.matchAll(/\bALIKE\b/gi)].map((operator) => {
     const start = operator.index + operator[0].length;
     const tail = query.text.slice(start);
-    const quoted = /^\s*(?:'(?:''|[^'])*'|"(?:""|[^"])*")/.exec(tail);
-    // Without a literal pattern, only an expression directly after ALIKE
-    // belongs to the pattern; leave later predicates and SQL parameters alone.
-    const length = quoted ? quoted[0].length - 1 : tail.length - tail.trimStart().length;
+    // Parentheses may group the ALIKE operand without changing its pattern.
+    const leading = /^[\s(]*/.exec(tail)?.[0].length ?? 0;
+    const quoted = /^(?:'(?:''|[^'])*'|"(?:""|[^"])*")/.exec(tail.slice(leading));
+    // Keep interpolation inside the operand, not in later predicates or SQL parameters.
+    const length = leading + (quoted ? quoted[0].length - 1 : 0);
     return { start, end: start + length };
   });
   if (patterns.length === 0) return false;
