@@ -182,6 +182,8 @@ While a tracked run is in flight, Dysflow re-reads its operation marker
 (`<projectRoot>/.dysflow/runtime/markers/<operationId>.json`) about once a
 second. The record moves to `status: "running"` with the runner's `accessPid`
 as soon as Access opens, and `updatedAt` follows each marker change (#1990).
+A transient Windows sharing violation (`EBUSY`) on marker reads is retried
+briefly; persistent and unrelated I/O errors remain in diagnostics (#2028).
 
 A `test_vba` record also carries `metadata.testProgress`:
 `{ total, completed, passed, failed, currentTest, results[] }`. Each

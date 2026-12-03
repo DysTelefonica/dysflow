@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startWithSdkServer } from "../../../src/adapters/mcp/stdio.js";
 import { createDysflowMcpTools } from "../../../src/adapters/mcp/tools.js";
 import {
@@ -29,6 +29,28 @@ import {
   type AccessOperationRecord,
   InMemoryAccessOperationRegistry,
 } from "../../../src/core/operations/access-operation-registry.js";
+
+const markerReadFailure = vi.hoisted(() => ({ path: "", code: "", readsLeft: 0 }));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    readFile: new Proxy(actual.readFile, {
+      apply(read, receiver, args) {
+        if (args[0] === markerReadFailure.path && markerReadFailure.readsLeft > 0) {
+          markerReadFailure.readsLeft--;
+          return Promise.reject(
+            Object.assign(new Error(`${markerReadFailure.code}: marker unavailable`), {
+              code: markerReadFailure.code,
+            }),
+          );
+        }
+        return Reflect.apply(read, receiver, args);
+      },
+    }),
+  };
+});
 
 const ACCESS_PID = 4321;
 const START = "2026-11-05T10:00:00.000Z";
@@ -140,6 +162,50 @@ type TestProgress = {
 function progressOf(record: AccessOperationRecord): TestProgress | undefined {
   return record.metadata.testProgress as TestProgress | undefined;
 }
+
+describe("test_vba marker sharing violations (#2028)", () => {
+  it.each([
+    { code: "EBUSY", failures: 1, logsFailure: false },
+    { code: "EBUSY", failures: 2, logsFailure: false },
+    { code: "EBUSY", failures: Number.POSITIVE_INFINITY, logsFailure: true },
+    { code: "EACCES", failures: Number.POSITIVE_INFINITY, logsFailure: true },
+  ])("completes and logs the marker read only for unrecovered $code", async (scenario) => {
+    const registry = new InMemoryAccessOperationRegistry();
+    const diagnostics = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    const executor: VbaManagerExecutor = async (request) => {
+      await writeMarker(request, RUN.length);
+      markerReadFailure.path = request.operationFile ?? "";
+      markerReadFailure.code = scenario.code;
+      markerReadFailure.readsLeft = scenario.failures;
+      return exited(passingStdout());
+    };
+    const progress: number[] = [];
+    try {
+      const result = await createAdapter(registry, executor).execute(
+        "test_vba",
+        { proceduresJson: PROCEDURES_JSON },
+        {
+          onProgress: (completed) => {
+            progress.push(completed);
+          },
+        },
+      );
+      expect(result.ok).toBe(true);
+      const failure = expect.stringContaining(
+        `operation-marker-read] ${scenario.code}: marker unavailable`,
+      );
+      if (scenario.logsFailure) {
+        expect(diagnostics).toHaveBeenCalledWith(failure);
+      } else {
+        expect(diagnostics).not.toHaveBeenCalledWith(failure);
+        expect(progress.at(-1)).toBe(RUN.length);
+      }
+    } finally {
+      markerReadFailure.path = "";
+      diagnostics.mockRestore();
+    }
+  });
+});
 
 describe("test_vba progress in the operation registry (#1990)", () => {
   it("updates the running record after each test with increasing completed and pass/fail counts", async () => {
