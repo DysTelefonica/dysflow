@@ -79,7 +79,7 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     if (root) await rm(root, { recursive: true, force: true });
   });
 
-  async function configure(lint?: { profile?: string }) {
+  async function configure(lint?: { profile?: string; alikeEscapeHelper?: string }) {
     await writeFile(
       join(root, ".dysflow", "project.json"),
       JSON.stringify({
@@ -164,6 +164,58 @@ describe("project PostgreSQL lint profile (#2029)", () => {
       }
     },
   );
+
+  it("reports unescaped ALIKE interpolation but accepts a helper call or fixed literal (#2034)", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(`db.Execute "SELECT * FROM Users WHERE surname ALIKE '%" & txtBuscar & "%'"
+    db.Execute "SELECT * FROM Users WHERE surname ALIKE '" & SqlAlikeContiene(txtBuscar) & "'"
+    db.Execute "SELECT * FROM Users WHERE surname ALIKE '%abc%'"
+    db.Execute "SELECT * FROM Users WHERE surname ALIKE '" & SqlAlikeContiene(txtBuscar) + Other(txtBuscar) & "'"
+    db.Execute "SELECT * FROM Users WHERE surname ALIKE " & pattern
+    db.Execute "SELECT * FROM Users WHERE surname ALIKE " & SqlAlikeContiene(txtBuscar)`);
+    for (const [findings, file] of [
+      [postgres(JSON.parse(await reportModule(code)).flatDiagnostics), "Demo"],
+      [postgres((await reportForm(code)).diagnostics), classPath],
+    ] as const) {
+      expect(findings).toEqual(
+        [4, 7, 8].map((line) =>
+          expect.objectContaining({
+            rule: "PG009",
+            severity: "warning",
+            file,
+            line,
+            fix: expect.stringContaining("access-sql-like-portable"),
+          }),
+        ),
+      );
+    }
+    await configure();
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
+  });
+
+  it("limits ALIKE interpolation checks to the pattern", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(
+      `db.Execute "SELECT * FROM Users WHERE surname ALIKE '%abc%' AND id=" & id`,
+    );
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
+  });
+
+  it("uses the configured ALIKE escape helper instead of the default (#2034)", async () => {
+    await configure({ profile: "postgres", alikeEscapeHelper: "EscapeSearch" });
+    const code =
+      source(`db.Execute "SELECT * FROM Users WHERE surname ALIKE '" & escapesearch(Trim(txtBuscar)) & "'"
+    db.Execute "SELECT * FROM Users WHERE surname ALIKE '" & SqlAlikeContiene(txtBuscar) & "'"`);
+    const match = [expect.objectContaining({ rule: "PG009", line: 5 })];
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual(match);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual(match);
+    expect(postgres((await reportForm(code, { destinationRoot })).diagnostics)).toEqual(match);
+    expect(postgres((await reportForm(code, { sourceRoot: destinationRoot })).diagnostics)).toEqual(
+      match,
+    );
+  });
 
   it("ignores SQL-like prose, comments and VBA date functions outside SQL", async () => {
     await configure({ profile: "postgres" });

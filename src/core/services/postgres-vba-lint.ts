@@ -31,6 +31,10 @@ export const POSTGRES_RULES = {
     "Concatenated text in a write can exceed the Access limit.",
     "Bind the text as a parameter instead of concatenating it.",
   ],
+  PG009: [
+    "An ALIKE pattern contains an interpolated value that is not escaped.",
+    "Use the project's ALIKE escape helper (see access-sql-like-portable).",
+  ],
 } as const;
 
 export type PostgresRule = keyof typeof POSTGRES_RULES;
@@ -252,7 +256,7 @@ function usedSql(rows: Statement[]) {
 }
 
 // Mask SQL values before checking identifiers, operators, and function calls.
-// LIKE and date literals are the only checks that need unmasked tokens.
+// Pattern and date checks also inspect unmasked tokens.
 const SQL_VALUE = /'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
 
 function isDateExpression(expression: string, dates: ReadonlySet<string>): boolean {
@@ -293,7 +297,48 @@ function hasLongTextInterpolation(parts: SqlPart[], dates: ReadonlySet<string>):
   return false;
 }
 
-function sqlRules(query: Query, dates: ReadonlySet<string>): PostgresRule[] {
+function callsAlikeEscapeHelper(expression: string, helper: string): boolean {
+  const opening = /^([a-z_]\w*)\s*\(/i.exec(expression);
+  if (!opening || opening[1]?.toLowerCase() !== helper.toLowerCase()) return false;
+  let depth = 1;
+  for (let i = opening[0].length; i < expression.length; i++) {
+    if (expression[i] === "(") depth++;
+    else if (expression[i] === ")" && --depth === 0) return i === expression.length - 1;
+  }
+  return false;
+}
+
+function hasUnescapedAlikeInterpolation(query: Query, context: string, escapeHelper: string) {
+  const patterns = [...context.matchAll(/\bALIKE\b/gi)].map((operator) => {
+    const start = operator.index + operator[0].length;
+    const tail = query.text.slice(start);
+    const quoted = /^\s*(?:'(?:''|[^'])*'|"(?:""|[^"])*")/.exec(tail);
+    // Without a literal pattern, only an expression directly after ALIKE
+    // belongs to the pattern; leave later predicates and SQL parameters alone.
+    const length = quoted ? quoted[0].length - 1 : tail.length - tail.trimStart().length;
+    return { start, end: start + length };
+  });
+  if (patterns.length === 0) return false;
+
+  // makeQuery uses one placeholder space per interpolated expression.
+  let offset = 0;
+  for (const part of query.parts) {
+    if ("text" in part) {
+      offset += part.text.length;
+      continue;
+    }
+    if (
+      patterns.some(({ start, end }) => offset >= start && offset < end) &&
+      !callsAlikeEscapeHelper(part.expression, escapeHelper)
+    ) {
+      return true;
+    }
+    offset++;
+  }
+  return false;
+}
+
+function sqlRules(query: Query, dates: ReadonlySet<string>, escapeHelper: string): PostgresRule[] {
   const hits: PostgresRule[] = [];
   const { text: sql, parts } = query;
   const context = sql.replace(SQL_VALUE, (value) => " ".repeat(value.length));
@@ -321,10 +366,15 @@ function sqlRules(query: Query, dates: ReadonlySet<string>): PostgresRule[] {
   if (/\b(?:FROM|JOIN)\s+\[?MSysObjects\b/i.test(context)) hits.push("PG007");
   if (/^\s*(?:UPDATE|INSERT)\b/i.test(sql) && hasLongTextInterpolation(parts, dates))
     hits.push("PG008");
+  if (hasUnescapedAlikeInterpolation(query, context, escapeHelper)) hits.push("PG009");
   return hits;
 }
 
-export function lintPostgresVba(source: string, file: string): PostgresFinding[] {
+export function lintPostgresVba(
+  source: string,
+  file: string,
+  alikeEscapeHelper = "SqlAlikeContiene",
+): PostgresFinding[] {
   const rows = statements(source);
   const sql = usedSql(rows);
   const findings = new Map<string, PostgresFinding>();
@@ -387,7 +437,7 @@ export function lintPostgresVba(source: string, file: string): PostgresFinding[]
     for (const query of sql.used.get(row) ?? []) {
       const types = new Map([...globalTypes, ...localTypes]);
       const dates = new Set([...types].filter(([, type]) => type === "date").map(([name]) => name));
-      for (const rule of sqlRules(query, dates)) {
+      for (const rule of sqlRules(query, dates, alikeEscapeHelper)) {
         if (rule !== "PG001" || procedure !== "altaconid") add(row, rule);
       }
     }

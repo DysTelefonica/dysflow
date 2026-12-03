@@ -423,6 +423,7 @@ export type McpAccessContext = {
   projectRoot: string;
   destinationRoot?: string;
   lintProfile?: "postgres";
+  postgresAlikeEscapeHelper?: string;
   /** Resolved Access backend (explicit input, else project config) — #1913. */
   backendPath?: string;
 };
