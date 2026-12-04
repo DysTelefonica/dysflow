@@ -44,6 +44,8 @@ const FRAGMENTS: Record<StoredRule, RegExp> = {
   PG007: /\b(?:FROM|JOIN)\s+\[?MSysObjects\b\]?/i,
   PG008: /$^/,
   PG009: /$^/,
+  PG010: /$^/,
+  PG011: /$^/,
   PGS01: ACCESS_FUNCTIONS,
   PGS02: YES_NO,
 };
