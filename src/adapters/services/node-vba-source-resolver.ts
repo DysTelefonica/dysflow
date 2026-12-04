@@ -68,6 +68,40 @@ export function createNodeVbaSourceResolver(
 const SOURCE_FOLDERS = ["modules", "classes", "forms", "reports"] as const;
 const VBA_EXTENSIONS = [".bas", ".cls"] as const;
 
+/**
+ * #2026 — decode a module file the way the importer accepts it. A UTF-16 file
+ * (PowerShell 5 `Out-File`, some editors) read as UTF-8 is NUL-interleaved text
+ * with no declarations, which made the preflight claim a just-imported
+ * procedure was absent. A BOM decides; a BOM-less file with NUL bytes in its
+ * first bytes is UTF-16LE/BE by NUL position; otherwise UTF-8, falling back to
+ * Windows-1252 when the bytes are not valid UTF-8 (VBE exports).
+ */
+function decodeVbaSource(bytes: Buffer): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  }
+  if (bytes.length >= 4) {
+    if (bytes[1] === 0 && bytes[3] === 0 && bytes[0] !== 0) {
+      return new TextDecoder("utf-16le").decode(bytes);
+    }
+    if (bytes[0] === 0 && bytes[2] === 0 && bytes[1] !== 0) {
+      return new TextDecoder("utf-16be").decode(bytes);
+    }
+  }
+  const body =
+    bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+      ? bytes.subarray(3)
+      : bytes;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(body);
+  } catch {
+    return new TextDecoder("windows-1252").decode(body);
+  }
+}
+
 function isPathLikeModuleName(moduleName: string): boolean {
   return (
     moduleName === "." ||
@@ -95,7 +129,7 @@ async function resolveModuleSourceImpl(
 
   for (const candidate of candidates) {
     try {
-      return await readFile(candidate, "utf8");
+      return decodeVbaSource(await readFile(candidate));
     } catch {
       // Not found at this path — try the next candidate.
     }
@@ -122,7 +156,7 @@ async function resolveAllModuleSourcesImpl(
       if (!VBA_EXTENSIONS.some((ext) => lower.endsWith(ext))) continue;
       const moduleName = entry.slice(0, entry.length - 4); // strip .bas / .cls
       try {
-        modules[moduleName] = await readFile(resolve(folderPath, entry), "utf8");
+        modules[moduleName] = decodeVbaSource(await readFile(resolve(folderPath, entry)));
       } catch {
         // Skip unreadable files — the preflight needs best-effort coverage.
       }
