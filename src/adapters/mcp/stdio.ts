@@ -339,6 +339,43 @@ export function createProgressNotifier(
   };
 }
 
+/**
+ * Issue #2027 — keepalive cadence. MCP clients reset their request deadline
+ * (~60 s by default) on `notifications/progress`, so a tool that outlives it
+ * (verify_code / import_modules on a large front) stays alive on the client.
+ * `DYSFLOW_PROGRESS_HEARTBEAT_MS` overrides the cadence; `0` disables it.
+ */
+const DEFAULT_PROGRESS_HEARTBEAT_MS = 15_000;
+/** test_vba reports its own per-test progress (#1990); a heartbeat would interleave with it. */
+const HEARTBEAT_EXEMPT_TOOLS = new Set(["test_vba"]);
+
+function resolveHeartbeatMs(): number {
+  const raw = process.env.DYSFLOW_PROGRESS_HEARTBEAT_MS;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_PROGRESS_HEARTBEAT_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_PROGRESS_HEARTBEAT_MS;
+}
+
+/** Starts the keepalive; returns the stop function. No-op without a progress callback. */
+function startProgressHeartbeat(
+  toolName: string,
+  sendProgress: McpToolContext["sendProgress"],
+): () => void {
+  const intervalMs = resolveHeartbeatMs();
+  if (sendProgress === undefined || intervalMs === 0 || HEARTBEAT_EXEMPT_TOOLS.has(toolName)) {
+    return () => undefined;
+  }
+  const startedAt = performance.now();
+  let tick = 0;
+  const timer = setInterval(() => {
+    tick += 1;
+    const elapsedS = Math.round((performance.now() - startedAt) / 1000);
+    sendProgress(tick, undefined, `${toolName} still running (${elapsedS}s elapsed)`);
+  }, intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
 export async function startWithSdkServer(
   tools: DysflowMcpTool[],
   transport?: import("@modelcontextprotocol/sdk/shared/transport.js").Transport,
@@ -451,7 +488,33 @@ export async function startWithSdkServer(
         return tool.handler(input, toolContext);
       }),
     );
-    const result = await wrappedHandler(args, context);
+    // Issue #2027 — a client that gives up on a long call leaves no other
+    // server-side trace, so record the abandonment the moment it is signalled.
+    const onAbort = () => {
+      const cancelled = cancelledInvocationResult();
+      void recordInvocationBestEffort(invocationContext.recorder, {
+        toolName: name,
+        toolKnown: true,
+        args,
+        result: cancelled,
+        durationMs: performance.now() - startedAt,
+        writeIntent: resolveInvocationWriteIntent(
+          name,
+          true,
+          args,
+          invocationContext.writeExecutionPolicy,
+        ),
+      });
+    };
+    extra.signal.addEventListener("abort", onAbort, { once: true });
+    const stopHeartbeat = startProgressHeartbeat(name, sendProgress);
+    let result: Awaited<ReturnType<typeof wrappedHandler>>;
+    try {
+      result = await wrappedHandler(args, context);
+    } finally {
+      stopHeartbeat();
+      extra.signal.removeEventListener("abort", onAbort);
+    }
     const invocationRecorder = await resolvePostHandlerInvocationRecorder(
       options,
       context,
@@ -490,6 +553,16 @@ export async function startWithSdkServer(
 
   const stdioTransport = new StdioServerTransport(sizeGuard, process.stdout);
   await server.connect(stdioTransport);
+}
+
+function cancelledInvocationResult(): McpToolResult {
+  const message = "The MCP client cancelled or abandoned the request before the tool returned.";
+  return withSchemaVersion({
+    content: [{ type: "text", text: `MCP_REQUEST_CANCELLED: ${message}` }],
+    isError: true,
+    ok: false,
+    error: { code: "MCP_REQUEST_CANCELLED", errorCode: "MCP_REQUEST_CANCELLED", message },
+  });
 }
 
 async function resolvePostHandlerInvocationRecorder(
