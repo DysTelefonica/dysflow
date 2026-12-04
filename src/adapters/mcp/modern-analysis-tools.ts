@@ -7,9 +7,12 @@ import {
   successResult,
 } from "../../core/contracts/index.js";
 import {
+  type BackendSchema,
   lintPostgresVba,
   POSTGRES_RULES,
   type PostgresRule,
+  parseBackendSchema,
+  skippedPostgresRules,
 } from "../../core/services/postgres-vba-lint.js";
 import {
   lintVbaModule,
@@ -222,8 +225,9 @@ function withPostgresDiagnostics(
   source: string,
   file: string,
   alikeEscapeHelper: string | undefined,
+  backendSchema: BackendSchema | undefined,
 ) {
-  const findings = lintPostgresVba(source, file, alikeEscapeHelper);
+  const findings = lintPostgresVba(source, file, alikeEscapeHelper, backendSchema);
   const rules = Object.keys(POSTGRES_RULES) as PostgresRule[];
   const diagnostics = { ...report.diagnostics };
   const postgresDiagnostics = Object.fromEntries(
@@ -236,6 +240,7 @@ function withPostgresDiagnostics(
     isClean: report.isClean && findings.length === 0,
     flatDiagnostics: [...report.flatDiagnostics, ...findings],
     summary: { ...report.summary, warnings: report.summary.warnings + findings.length },
+    skippedRules: skippedPostgresRules(backendSchema),
   };
 }
 
@@ -1434,6 +1439,7 @@ export function createModernAnalysisTools(
                 resolvedSource,
                 sourceResolution.file ?? module,
                 projectContext.data.postgresAlikeEscapeHelper,
+                parseBackendSchema(params.backendSchema),
               )
             : reportEnvelope;
         return {

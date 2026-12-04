@@ -1047,6 +1047,11 @@ export const VBA_SYNC_TOOL_SCHEMAS: Record<VbaSyncToolName, JsonObjectSchema> = 
         type: "boolean",
         description: "When true, lint warnings are elevated to errors (CI hardening).",
       },
+      backendSchema: {
+        type: "object",
+        description:
+          "postgres profile only: backend schema {table:[{name,type,nullable}]} from get_schema. Without it PG011 is reported as skipped.",
+      },
     },
   },
   form_add_control: {

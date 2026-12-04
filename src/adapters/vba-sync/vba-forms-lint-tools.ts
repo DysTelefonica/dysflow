@@ -1,5 +1,6 @@
 import type { OperationResult } from "../../core/contracts/index.js";
 import type { LintRuleId } from "../../core/services/form-lint-types.js";
+import { parseBackendSchema } from "../../core/services/postgres-vba-lint.js";
 import type { FormFileSystemPort } from "../../core/services/vba-form-service.js";
 import { stringValue } from "../../core/utils/index.js";
 import { VbaFormsLintAdapter } from "./vba-forms-lint-adapter.js";
@@ -25,6 +26,7 @@ export async function lintFormCode(
       strict: params.strict === true,
       projectId: stringValue(params.projectId),
       projectRoot: stringValue(params.projectRoot),
+      backendSchema: parseBackendSchema(params.backendSchema),
     },
     orchestrator,
   );
