@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { DysflowConfig } from "../../core/config/dysflow-config.js";
 import { resolveExecutionTarget as resolveExecutionTargetInCore } from "../../core/config/execution-target.js";
 import {
@@ -1969,12 +1970,26 @@ function sanitizeRunnerFailureStdout(stdout: string, secrets: readonly string[])
 async function readVbaManagerOperationMarker(
   operationFile: string,
 ): Promise<VbaManagerOperationMarker> {
-  const raw = await readFile(operationFile, "utf8").catch((err: unknown) => {
-    if (isPathMissingError(err)) return undefined;
-    logSwallowedIoError("vba-sync-adapter:operation-marker-read", err);
-    return undefined;
-  });
-  if (raw === undefined) return {};
+  // A concurrent Windows writer can briefly deny sharing. Keep retries well
+  // below the normal marker poll interval and still log an unrecovered error.
+  for (const retryDelayMs of [20, 40, 0]) {
+    try {
+      const raw = await readFile(operationFile, "utf8");
+      return parseVbaManagerOperationMarker(raw);
+    } catch (err) {
+      if (hasFileErrorCode(err, "ENOENT")) return {};
+      if (retryDelayMs > 0 && hasFileErrorCode(err, "EBUSY")) {
+        await delay(retryDelayMs);
+        continue;
+      }
+      logSwallowedIoError("vba-sync-adapter:operation-marker-read", err);
+      return {};
+    }
+  }
+  return {};
+}
+
+function parseVbaManagerOperationMarker(raw: string): VbaManagerOperationMarker {
   try {
     // Issue #1990 — Windows PowerShell 5.1 writes `Set-Content -Encoding UTF8`
     // with a byte-order mark, which JSON.parse rejects. Unstripped, every
@@ -2034,8 +2049,8 @@ function pidExists(pid: number): boolean {
   }
 }
 
-function isPathMissingError(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
+function hasFileErrorCode(err: unknown, code: string): boolean {
+  return typeof err === "object" && err !== null && "code" in err && err.code === code;
 }
 
 /**
