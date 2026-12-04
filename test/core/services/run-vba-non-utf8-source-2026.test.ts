@@ -50,7 +50,7 @@ class RecordingRunner implements AccessRunner {
       data: { returnValue: "OK" },
       diagnostics: [],
       durationMs: 1,
-    } as OperationResult<TData>;
+    } as unknown as OperationResult<TData>;
   }
   async runProbe<TData>(): Promise<OperationResult<TData>> {
     throw new Error("not used");
