@@ -23,6 +23,7 @@ import {
   isHumanCompilePending,
 } from "../../core/runtime/human-compile-state.js";
 import type { AccessDiagnosticsResult } from "../../core/services/diagnostics-service.js";
+import type { StoredSqlSource } from "../../core/services/postgres-stored-sql-lint.js";
 import type { AccessQueryResult } from "../../core/services/query-service.js";
 import type { AccessVbaResult } from "../../core/services/vba-service.js";
 import { sanitizeMcpErrorMessage, sanitizeMcpErrorValue } from "../../core/utils/sanitize-error.js";
@@ -424,6 +425,7 @@ export type McpAccessContext = {
   destinationRoot?: string;
   lintProfile?: "postgres";
   postgresAlikeEscapeHelper?: string;
+  storedSql?: readonly StoredSqlSource[];
   /** Resolved Access backend (explicit input, else project config) — #1913. */
   backendPath?: string;
 };

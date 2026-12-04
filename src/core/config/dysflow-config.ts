@@ -11,6 +11,7 @@ import {
   type WriteExecutionPolicy,
 } from "../runtime/write-execution-policy.js";
 import { NO_DISCOVERY } from "../services/allowed-procedures-discovery.js";
+import type { StoredSqlSource } from "../services/postgres-stored-sql-lint.js";
 import { isAbsolutePath, REDACTED_SECRET, stringValue } from "../utils/index.js";
 
 // ---------------------------------------------------------------------------
@@ -152,6 +153,8 @@ export type DysflowProjectConfig = {
   /** @deprecated Removed runtime input. `migrate_project_config` moves it to `capabilities.procedures.allow`. */
   allowedProcedures?: string[];
   capabilities?: DysflowProjectCapabilities;
+  /** #2036 — SQL stored in backend table columns, linted with the postgres rules. */
+  stored_sql?: unknown;
   accessPath?: string;
   /**
    * Issue #1492 — MCP runtime settings namespace.
@@ -228,6 +231,8 @@ export type DysflowConfig = {
   lintRulesOverride?: Readonly<Partial<Record<LintRuleId, LintRuleOverride>>>;
   lintProfile?: "postgres";
   postgresAlikeEscapeHelper?: string;
+  /** #2036 — validated `stored_sql` entries of the project config. */
+  storedSql?: readonly StoredSqlSource[];
   /**
    * Issue #789 — opt-in flag for the historical strict (error) severity
    * of the `identifier-safety` non-ASCII check. Default `false` so
@@ -1079,6 +1084,8 @@ function buildProjectConfig(
     lintIdentifierSafetyStrict,
     invocationTelemetryEnabled,
   } = capabilitiesResolution.data;
+  const storedSql = resolveStoredSql(raw.stored_sql);
+  if (!storedSql.ok) return storedSql;
   const discoveryResult =
     capabilitiesAllowedProcedures === undefined
       ? (input.discoverFromSrcRoot ?? NO_DISCOVERY)(destinationRoot)
@@ -1111,6 +1118,7 @@ function buildProjectConfig(
     ...(lintRulesOverride !== undefined ? { lintRulesOverride } : {}),
     ...(lintProfile !== undefined ? { lintProfile } : {}),
     ...(postgresAlikeEscapeHelper === undefined ? {} : { postgresAlikeEscapeHelper }),
+    ...(storedSql.data === undefined ? {} : { storedSql: storedSql.data }),
     // #779 — risk-based write-execution policy. Defaults to
     // `safe-by-default` when the field is absent.
     writeExecutionPolicy,
@@ -1423,6 +1431,38 @@ function pickFirstDefined<T>(...values: (T | undefined)[]): T | undefined {
  * future PR can wire the denylist without breaking `.dysflow/project.json`
  * consumers.
  */
+function resolveStoredSql(raw: unknown): OperationResult<readonly StoredSqlSource[] | undefined> {
+  if (raw === undefined) return successResult(undefined);
+  const invalid = (detail: string) =>
+    failureResult(
+      createDysflowError("CONFIG_PROJECT_FILE_INVALID", `stored_sql ${detail}`, {
+        retryable: false,
+      }),
+    );
+  if (!Array.isArray(raw)) return invalid("must be an array of { backend, table, columns, key? }.");
+  const entries: StoredSqlSource[] = [];
+  for (const [index, entry] of raw.entries()) {
+    const item = (entry ?? {}) as Record<string, unknown>;
+    const { backend, table, columns, key } = item;
+    const text = (value: unknown): value is string =>
+      typeof value === "string" && value.trim() !== "";
+    if (
+      !text(backend) ||
+      !text(table) ||
+      !Array.isArray(columns) ||
+      columns.length === 0 ||
+      !columns.every(text) ||
+      (key !== undefined && !text(key))
+    ) {
+      return invalid(
+        `entry ${index} needs non-empty backend, table, columns (array of names) and an optional key.`,
+      );
+    }
+    entries.push({ backend, table, columns: [...columns], ...(key === undefined ? {} : { key }) });
+  }
+  return successResult(entries);
+}
+
 function resolveCapabilities(raw: DysflowProjectConfig): OperationResult<{
   allowWrites: boolean;
   allowedProcedures: readonly string[] | undefined;

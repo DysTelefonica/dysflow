@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   createDysflowError,
   failureResult,
   type OperationResult,
   successResult,
 } from "../../core/contracts/index.js";
+import { buildQueryReadRequest } from "../../core/mapping/access-query-request-mapper.js";
+import { lintStoredSql } from "../../core/services/postgres-stored-sql-lint.js";
 import {
   type BackendSchema,
   lintPostgresVba,
@@ -218,6 +220,40 @@ async function resolveVbaSourceFile(
   }
 
   return await resolveModuleSource(configuredRoot, moduleName);
+}
+
+// Outside storedSql mode `module` stays required, with the same rejection as before.
+const LINT_MODULE_MODULE_REQUIRED_SCHEMA = { ...LINT_MODULE_SCHEMA, required: ["module"] };
+
+// #2036 — lint SQL stored in backend table columns; read-only, never executes it.
+async function lintStoredSqlMode(
+  input: unknown,
+  services: DysflowMcpServices,
+  accessContextResolver: McpAccessContextResolver,
+): Promise<McpToolResult> {
+  const validation = validateInput(input, LINT_MODULE_SCHEMA);
+  if (validation !== undefined)
+    return rejectInvalidInput(validation, "lint_module", LINT_MODULE_SCHEMA);
+  const context = await accessContextResolver(input);
+  if (!context.ok) return translateCoreResultToMcpContent(context);
+  const backendPath = context.data.backendPath;
+  const sources = context.data.storedSql ?? [];
+  const backend = backendPath === undefined ? "" : basename(backendPath).replace(/\.[^.]+$/, "");
+  const overrides = input as Record<string, unknown>;
+  const report = await lintStoredSql(sources, {
+    backend,
+    readRows: (sql) =>
+      services.queryService.execute(
+        buildQueryReadRequest("query_sql", {
+          cwd: overrides.cwd,
+          projectId: overrides.projectId,
+          contextId: overrides.contextId,
+          sql,
+          target: "backend",
+        }),
+      ),
+  });
+  return { content: [{ type: "text", text: JSON.stringify(report) }], isError: false, ok: true };
 }
 
 function withPostgresDiagnostics(
@@ -1345,11 +1381,13 @@ export function createModernAnalysisTools(
       inputSchema: LINT_MODULE_SCHEMA,
       resultContract: lintModuleResultContract,
       handler: async (input) => {
+        if ((input as Record<string, unknown> | null)?.storedSql === true)
+          return lintStoredSqlMode(input, services, accessContextResolver);
         const incompleteBinary = incompleteBinaryInspection(input);
         if (incompleteBinary !== undefined) return incompleteBinary;
-        const validation = validateInput(input, LINT_MODULE_SCHEMA);
+        const validation = validateInput(input, LINT_MODULE_MODULE_REQUIRED_SCHEMA);
         if (validation !== undefined)
-          return rejectInvalidInput(validation, "lint_module", LINT_MODULE_SCHEMA);
+          return rejectInvalidInput(validation, "lint_module", LINT_MODULE_MODULE_REQUIRED_SCHEMA);
 
         const params = input as Record<string, unknown>;
         const module = params.module as string;

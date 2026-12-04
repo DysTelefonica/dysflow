@@ -141,7 +141,7 @@
   },
   "lint_module": {
     "path": "assets/examples/lint-module.md",
-    "sha256": "8562a1aab9597f65d5c6d048c20a1a029c8cb6f1ca7ddce6b2eb0fe8c567797f",
+    "sha256": "283fe36d074b59f243d9e17c330f7ef14cf04970c0726bc5ad160125f8729437",
     "needs_human_content": false
   },
   "list_objects": {

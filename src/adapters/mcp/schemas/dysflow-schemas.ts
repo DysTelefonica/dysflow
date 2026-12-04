@@ -287,14 +287,20 @@ export const GET_TEST_RUN_SCHEMA: JsonObjectSchema = {
 
 export const LINT_MODULE_SCHEMA: JsonObjectSchema = {
   type: "object",
-  required: ["module"],
+  required: [],
   additionalProperties: false,
   properties: {
     ...composeIdentityAndCorrelation(),
     module: {
       type: "string",
       minLength: 1,
-      description: "VBA module name (without extension) to lint.",
+      description:
+        "VBA module name (without extension) to lint. Required unless storedSql is true.",
+    },
+    storedSql: {
+      type: "boolean",
+      description:
+        "Lint SQL stored in backend table columns (project.json stored_sql) with the postgres rules, read-only. Ignores module.",
     },
     backendSchema: {
       type: "object",

@@ -321,7 +321,8 @@ The tool parses inline `source` when supplied. Otherwise, it resolves `module` f
 
 The literal `source: "binary"` reads the live VBComponent through `list_vba_modules` without exporting files. It requires an explicit `.accdb`/`.mdb` `accessPath` and `allowExternalAccessPath:true`.
 * **Parameters**:
-  - `module` (string, **required**): VBA module name without extension.
+  - `module` (string, **required** unless `storedSql` is true): VBA module name without extension.
+  - `storedSql` (boolean, optional): Lint the SQL stored in the backend columns declared under `stored_sql` instead of a module. See [Stored SQL lint](../SETUP.md#stored-sql-lint).
   - `filter` (string, optional): Substring filter for procedure names.
   - `kind` (string, optional): `Sub`, `Function`, `Property`, or `both`.
   - `source` (string, optional): Inline VBA source text, or `binary` for direct binary inspection.

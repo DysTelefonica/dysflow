@@ -38,6 +38,17 @@ with an explicit `.accdb`/`.mdb` path and the read-only opt-in:
 The opt-in does not authorize writes and omission fails before the external
 binary is inspected.
 
+To lint SQL stored in backend columns (`stored_sql` in `.dysflow/project.json`),
+pass `storedSql` instead of `module`. It reads the rows read-only and never
+runs them:
+
+```json
+{
+  "tool": "lint_module",
+  "arguments": { "projectId": "<project-id>", "storedSql": true }
+}
+```
+
 ## Anti-patterns for this call
 
 - Don't expect `lint_module` to compile the project. Compilation is the human's job; lint is a parser check, not a runtime check.
