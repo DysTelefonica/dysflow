@@ -1,5 +1,25 @@
 # Changelog
 
+## [v4.7.0] - 2026-12-04
+
+### Changes
+
+- feat(lint): lint SQL stored in backend table columns with the postgres profile (#2042)
+- feat(lint): postgres rules for Empty values written to Yes/No fields (#2041)
+- fix(mcp): heartbeat progress and record abandoned calls before the client deadline (#2040)
+- fix(run-vba): decode UTF-16 and Windows-1252 module source in the procedure preflight (#2039)
+- fix(vba): retry transient operation marker reads (#2037)
+- feat(lint): warn on unescaped ALIKE interpolation (#2038)
+- fix(toolchain): align the Biome schema with the pinned CLI
+- chore(deps-dev): bump vite from 8.3.5 to 8.4.0
+- chore(deps-dev): bump @biomejs/biome from 2.6.7 to 2.6.9
+- chore(deps): bump github/codeql-action/analyze from 4.39.3 to 4.39.5
+- chore(deps): bump github/codeql-action/init from 4.39.3 to 4.39.5
+- chore(deps-dev): bump typebox from 1.4.3 to 1.4.7
+- chore(deps-dev): bump @types/node from 26.6.5 to 26.6.6
+
+
+
 ## [v4.6.0] - 2026-12-02
 
 ### Changes
