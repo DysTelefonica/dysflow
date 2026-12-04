@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
   "runtime": {
-    "version": "4.5.7",
-    "commit": "df58f7155f4036b6a1956f1d7493a7e97fe893d6",
+    "version": "4.6.0",
+    "commit": "e236c793d656826fdfab1e3fb01eefbdf75e1111",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 72,
   "metrics": {
     "toolsList": {
-      "logicalBytes": 84605,
-      "wireBytes": 84640
+      "logicalBytes": 84673,
+      "wireBytes": 84708
     },
     "bootstrap": {
-      "logicalBytes": 1103,
-      "wireBytes": 3810
+      "logicalBytes": 1102,
+      "wireBytes": 3807
     },
     "getCapabilities": {
-      "logicalBytes": 62444,
-      "wireBytes": 63449
+      "logicalBytes": 62649,
+      "wireBytes": 63654
     },
     "getCapabilitiesCompact": {
-      "logicalBytes": 49702,
-      "wireBytes": 50537
+      "logicalBytes": 49701,
+      "wireBytes": 50536
     },
     "schemaFull": {
-      "logicalBytes": 833300,
-      "wireBytes": 841599
+      "logicalBytes": 834042,
+      "wireBytes": 842341
     },
     "schemaCompact": {
       "logicalBytes": 121263,
@@ -36,12 +36,12 @@
       "wireBytes": 12189
     },
     "describeTool": {
-      "logicalBytes": 751015,
-      "wireBytes": 2153886
+      "logicalBytes": 752145,
+      "wireBytes": 2156813
     },
     "describeToolSelected": {
-      "logicalBytes": 181675,
-      "wireBytes": 593220
+      "logicalBytes": 182063,
+      "wireBytes": 594432
     }
   },
   "contributors": {
@@ -49,52 +49,52 @@
       {
         "name": "verify_form_ui",
         "logicalBytes": 3378,
-        "share": 0.05783
+        "share": 0.057762
       },
       {
         "name": "generate_form_design_plan",
         "logicalBytes": 2952,
-        "share": 0.050537
+        "share": 0.050478
       },
       {
         "name": "copy_form_ui_pattern",
         "logicalBytes": 2192,
-        "share": 0.037526
+        "share": 0.037482
       },
       {
         "name": "sync_binary",
         "logicalBytes": 1971,
-        "share": 0.033742
+        "share": 0.033703
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 1879,
-        "share": 0.032167
+        "share": 0.03213
       },
       {
         "name": "import_modules",
         "logicalBytes": 1736,
-        "share": 0.029719
+        "share": 0.029685
       },
       {
         "name": "export_modules",
         "logicalBytes": 1461,
-        "share": 0.025012
+        "share": 0.024982
       },
       {
         "name": "query_execute",
         "logicalBytes": 1362,
-        "share": 0.023317
+        "share": 0.02329
       },
       {
         "name": "delete_module",
         "logicalBytes": 1359,
-        "share": 0.023265
+        "share": 0.023238
       },
       {
         "name": "form_align_controls",
         "logicalBytes": 1348,
-        "share": 0.023077
+        "share": 0.02305
       }
     ],
     "descriptions": [
@@ -205,104 +205,104 @@
       {
         "name": "import_modules",
         "logicalBytes": 26250,
-        "share": 0.034953
+        "share": 0.0349
       },
       {
         "name": "sync_binary",
         "logicalBytes": 26016,
-        "share": 0.034641
+        "share": 0.034589
       },
       {
         "name": "export_modules",
         "logicalBytes": 24152,
-        "share": 0.032159
+        "share": 0.032111
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 17960,
-        "share": 0.023914
+        "share": 0.023878
       },
       {
         "name": "export_all",
         "logicalBytes": 17943,
-        "share": 0.023892
+        "share": 0.023856
+      },
+      {
+        "name": "lint_module",
+        "logicalBytes": 17462,
+        "share": 0.023216
       },
       {
         "name": "test_vba",
         "logicalBytes": 17355,
-        "share": 0.023109
+        "share": 0.023074
       },
       {
         "name": "verify_code",
         "logicalBytes": 17066,
-        "share": 0.022724
-      },
-      {
-        "name": "lint_module",
-        "logicalBytes": 16897,
-        "share": 0.022499
+        "share": 0.02269
       },
       {
         "name": "import_all",
         "logicalBytes": 15905,
-        "share": 0.021178
+        "share": 0.021146
       },
       {
         "name": "form_distribute_controls",
         "logicalBytes": 15462,
-        "share": 0.020588
+        "share": 0.020557
       }
     ],
     "schemaFull": [
       {
         "name": "sync_binary",
         "logicalBytes": 19033,
-        "share": 0.022844
+        "share": 0.022824
       },
       {
         "name": "import_modules",
         "logicalBytes": 18745,
-        "share": 0.022499
+        "share": 0.022479
       },
       {
         "name": "export_modules",
         "logicalBytes": 17490,
-        "share": 0.020992
+        "share": 0.020974
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 14073,
-        "share": 0.016891
+        "share": 0.016876
       },
       {
         "name": "form_set_property",
         "logicalBytes": 13395,
-        "share": 0.016077
+        "share": 0.016063
       },
       {
         "name": "export_all",
         "logicalBytes": 13137,
-        "share": 0.015768
+        "share": 0.015754
       },
       {
         "name": "form_duplicate_control",
         "logicalBytes": 13061,
-        "share": 0.015676
+        "share": 0.015662
       },
       {
         "name": "test_vba",
         "logicalBytes": 12980,
-        "share": 0.015579
+        "share": 0.015565
       },
       {
         "name": "relink_directory",
         "logicalBytes": 12977,
-        "share": 0.015576
+        "share": 0.015562
       },
       {
         "name": "verify_code",
         "logicalBytes": 12934,
-        "share": 0.015524
+        "share": 0.01551
       }
     ],
     "schemaCompact": [
@@ -419,8 +419,8 @@
   },
   "baseline": {
     "generatedFrom": {
-      "version": "4.5.7",
-      "commit": "df58f7155f4036b6a1956f1d7493a7e97fe893d6",
+      "version": "4.6.0",
+      "commit": "e236c793d656826fdfab1e3fb01eefbdf75e1111",
       "runtimePath": "dist/cli/index.js"
     }
   }
