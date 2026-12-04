@@ -715,6 +715,9 @@ function successAccessContext(config: DysflowConfig, cwd = process.cwd()) {
     destinationRoot: config.destinationRoot,
     backendPath: config.backendPath,
     ...(config.lintProfile === undefined ? {} : { lintProfile: config.lintProfile }),
+    ...(config.postgresAlikeEscapeHelper === undefined
+      ? {}
+      : { postgresAlikeEscapeHelper: config.postgresAlikeEscapeHelper }),
   });
 }
 

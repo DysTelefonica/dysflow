@@ -97,6 +97,7 @@ export class VbaFormsLintAdapter {
     let destinationRoot = input.destinationRoot;
     let projectRoot = input.projectRoot;
     let lintProfile: "postgres" | undefined;
+    let postgresAlikeEscapeHelper: string | undefined;
 
     if (input.projectId !== undefined) {
       if (orchestrator === undefined) {
@@ -113,10 +114,12 @@ export class VbaFormsLintAdapter {
         destinationRoot: string;
         projectRoot?: string;
         lintProfile?: "postgres";
+        postgresAlikeEscapeHelper?: string;
       };
       destinationRoot = targetData.destinationRoot;
       projectRoot = targetData.projectRoot;
       lintProfile = targetData.lintProfile;
+      postgresAlikeEscapeHelper = targetData.postgresAlikeEscapeHelper;
     }
 
     // Resolve the profile from the project, even when the caller overrides
@@ -132,8 +135,10 @@ export class VbaFormsLintAdapter {
           destinationRoot: string;
           projectRoot?: string;
           lintProfile?: "postgres";
+          postgresAlikeEscapeHelper?: string;
         };
         lintProfile = targetData.lintProfile;
+        postgresAlikeEscapeHelper = targetData.postgresAlikeEscapeHelper;
         if (needsSourceRoot) {
           destinationRoot = targetData.destinationRoot;
           projectRoot = targetData.projectRoot;
@@ -229,7 +234,7 @@ export class VbaFormsLintAdapter {
       );
       diagnostics.push(...result.diagnostics);
       if (lintProfile === "postgres" && target.clsPath !== undefined) {
-        const findings = lintPostgresVba(clsSource, target.clsPath);
+        const findings = lintPostgresVba(clsSource, target.clsPath, postgresAlikeEscapeHelper);
         diagnostics.push(
           ...findings.map((finding) =>
             input.strict === true ? { ...finding, severity: "error" as const } : finding,

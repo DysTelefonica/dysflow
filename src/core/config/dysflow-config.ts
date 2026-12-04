@@ -85,6 +85,7 @@ export type DysflowProjectCapabilities = {
    */
   lint?: {
     profile?: "postgres";
+    alikeEscapeHelper?: string;
     rules?: Readonly<Partial<Record<LintRuleId, LintRuleOverride>>>;
     /**
      * Issue #789 — sub-flags that live INSIDE a single lint rule.
@@ -226,6 +227,7 @@ export type DysflowConfig = {
    */
   lintRulesOverride?: Readonly<Partial<Record<LintRuleId, LintRuleOverride>>>;
   lintProfile?: "postgres";
+  postgresAlikeEscapeHelper?: string;
   /**
    * Issue #789 — opt-in flag for the historical strict (error) severity
    * of the `identifier-safety` non-ASCII check. Default `false` so
@@ -1072,6 +1074,7 @@ function buildProjectConfig(
     procedureStrictMode,
     lintRulesOverride,
     lintProfile,
+    postgresAlikeEscapeHelper,
     writeExecutionPolicy,
     lintIdentifierSafetyStrict,
     invocationTelemetryEnabled,
@@ -1107,6 +1110,7 @@ function buildProjectConfig(
     // Undefined when the project config has no lint block.
     ...(lintRulesOverride !== undefined ? { lintRulesOverride } : {}),
     ...(lintProfile !== undefined ? { lintProfile } : {}),
+    ...(postgresAlikeEscapeHelper === undefined ? {} : { postgresAlikeEscapeHelper }),
     // #779 — risk-based write-execution policy. Defaults to
     // `safe-by-default` when the field is absent.
     writeExecutionPolicy,
@@ -1451,6 +1455,7 @@ function resolveCapabilities(raw: DysflowProjectConfig): OperationResult<{
    */
   lintIdentifierSafetyStrict: boolean;
   lintProfile?: "postgres";
+  postgresAlikeEscapeHelper?: string;
   /** Issue #1197 — local invocation telemetry is on unless explicitly disabled. */
   invocationTelemetryEnabled: boolean;
 }> {
@@ -1492,6 +1497,21 @@ function resolveCapabilities(raw: DysflowProjectConfig): OperationResult<{
     writeExecutionPolicy = parsed;
   }
 
+  const postgresAlikeEscapeHelper =
+    capabilities?.lint?.profile === "postgres" ? capabilities.lint.alikeEscapeHelper : undefined;
+  if (
+    postgresAlikeEscapeHelper !== undefined &&
+    (typeof postgresAlikeEscapeHelper !== "string" ||
+      !/^[a-z_][a-z0-9_]*$/i.test(postgresAlikeEscapeHelper))
+  ) {
+    return failureResult(
+      createDysflowError(
+        "CONFIG_PROJECT_FILE_INVALID",
+        "capabilities.lint.alikeEscapeHelper must be a VBA function name.",
+      ),
+    );
+  }
+
   return successResult({
     allowWrites: capabilitiesAllowWrites === true,
     allowedProcedures: capabilitiesAllow === undefined ? undefined : [...capabilitiesAllow],
@@ -1500,6 +1520,7 @@ function resolveCapabilities(raw: DysflowProjectConfig): OperationResult<{
     procedureStrictMode: capabilities?.procedures?.strictMode === true,
     lintRulesOverride: normalizeLintRulesOverride(capabilities?.lint?.rules),
     ...(capabilities?.lint?.profile === "postgres" ? { lintProfile: "postgres" as const } : {}),
+    ...(postgresAlikeEscapeHelper === undefined ? {} : { postgresAlikeEscapeHelper }),
     writeExecutionPolicy,
     lintIdentifierSafetyStrict: capabilities?.lint?.identifierSafety?.strictNonAscii === true,
     invocationTelemetryEnabled: capabilities?.telemetry?.invocations !== false,
