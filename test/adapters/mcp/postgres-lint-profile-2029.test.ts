@@ -91,7 +91,7 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     );
   }
 
-  async function reportModule(code?: string) {
+  async function reportModule(code?: string, extra: Record<string, unknown> = {}) {
     const tool = createDysflowMcpTools({
       services: {
         vbaService: { execute: async () => successResult({}) },
@@ -105,6 +105,7 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     const result = await tool.handler({
       module: "Demo",
       ...(code === undefined ? {} : { source: code }),
+      ...extra,
       cwd: root,
     });
     expect(result.isError).toBe(false);
@@ -112,6 +113,10 @@ describe("project PostgreSQL lint profile (#2029)", () => {
   }
 
   async function reportForm(code: string, overrides: Record<string, unknown> = {}) {
+    return (await reportFormFull(code, overrides)) as { diagnostics: Finding[] };
+  }
+
+  async function reportFormFull(code: string, overrides: Record<string, unknown> = {}) {
     await writeFile(classPath, code);
     const adapter = new VbaSyncAdapter({
       preflightCleanup: noopPreflightCleanup(),
@@ -128,7 +133,7 @@ describe("project PostgreSQL lint profile (#2029)", () => {
       ...overrides,
     });
     if (!result.ok) throw new Error(JSON.stringify(result));
-    return result.data as { diagnostics: Finding[] };
+    return result.data as { diagnostics: Finding[]; skippedRules?: unknown[] };
   }
 
   it.each(cases)(
@@ -237,6 +242,101 @@ describe("project PostgreSQL lint profile (#2029)", () => {
     expect(postgres((await reportForm(code, { sourceRoot: destinationRoot })).diagnostics)).toEqual(
       match,
     );
+  });
+
+  it("PG010 warns when IsNull guards a recordset fill without IsEmpty or Nz (#2035)", async () => {
+    await configure({ profile: "postgres" });
+    const code = source(`Dim rs As DAO.Recordset
+    If IsNull(v) Then rs.Fields(n).Value = Null Else rs.Fields(n).Value = v
+    If IsNull(v) Or IsEmpty(v) Then rs.Fields(n).Value = Null Else rs.Fields(n).Value = v
+    If IsNull(v) Then rs!Total = Null Else rs!Total = Nz(v, 0)
+    If IsNull(v) Then
+        rs!Total = Null
+    Else
+        rs!Total = v
+    End If
+    If IsNull(w) Then x = Null Else x = w`);
+    const match = [5, 8].map((line) =>
+      expect.objectContaining({
+        rule: "PG010",
+        severity: "warning",
+        line,
+        fix: expect.stringContaining("access-alta-con-id"),
+      }),
+    );
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual(match);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual(match);
+    await configure();
+    expect(postgres(JSON.parse(await reportModule(code)).flatDiagnostics)).toEqual([]);
+    expect(postgres((await reportForm(code)).diagnostics)).toEqual([]);
+  });
+
+  const schema = {
+    Contratos: [
+      { name: "esSuministradorAD", type: "Boolean", nullable: false },
+      { name: "opcional", type: "Boolean", nullable: true },
+      { name: "Nombre", type: "Text", nullable: false },
+    ],
+  };
+  const variantModule = (assignment: string) =>
+    `Option Compare Database\nOption Explicit\nPrivate m_esSuministradorAD As Variant\nPrivate m_opcional As Variant\nPublic Sub Demo()\n    Dim rs As DAO.Recordset\n    Set rs = CurrentDb.OpenRecordset("Contratos", dbOpenDynaset, dbSeeChanges)\n    ${assignment}\nEnd Sub\n`;
+
+  it("PG011 warns on a Variant written to a required Yes/No field and accepts Nz (#2035)", async () => {
+    await configure({ profile: "postgres" });
+    const bad = variantModule("rs!esSuministradorAD = m_esSuministradorAD");
+    const good = variantModule("rs!esSuministradorAD = Nz(m_esSuministradorAD, 0)");
+    const optional = variantModule("rs!opcional = m_opcional");
+    const text = variantModule('rs.Fields("esSuministradorAD").Value = True');
+    const viaFields = variantModule('rs.Fields("esSuministradorAD").Value = m_esSuministradorAD');
+    const checked = variantModule(
+      "If IsEmpty(m_esSuministradorAD) Then m_esSuministradorAD = 0\n    rs!esSuministradorAD = m_esSuministradorAD",
+    );
+    const input = { backendSchema: schema };
+    for (const [code, lines] of [
+      [bad, [8]],
+      [viaFields, [8]],
+      [good, []],
+      [optional, []],
+      [text, []],
+      [checked, []],
+    ] as const) {
+      const expected = lines.map((line) =>
+        expect.objectContaining({
+          rule: "PG011",
+          severity: "warning",
+          line,
+          fix: expect.stringContaining("access-alta-con-id"),
+        }),
+      );
+      const moduleReport = await reportModule(code, input);
+      expect(postgres(JSON.parse(moduleReport).flatDiagnostics)).toEqual(expected);
+      expect(postgres((await reportForm(code, input)).diagnostics)).toEqual(expected);
+      expect(JSON.parse(moduleReport).skippedRules).toEqual([]);
+    }
+  });
+
+  it("PG011 is reported as skipped, never passed, without a backend schema (#2035)", async () => {
+    await configure({ profile: "postgres" });
+    const code = variantModule("rs!esSuministradorAD = m_esSuministradorAD");
+    const module = JSON.parse(await reportModule(code));
+    expect(postgres(module.flatDiagnostics)).toEqual([]);
+    expect(module.skippedRules).toEqual([
+      expect.objectContaining({ rule: "PG011", reason: expect.stringContaining("schema") }),
+    ]);
+    expect(((await reportFormFull(code)).skippedRules as unknown[]).length).toBe(1);
+  });
+
+  it("runs neither PG010 nor PG011 when the postgres profile is off (#2035)", async () => {
+    await configure();
+    const code = variantModule(
+      "rs!esSuministradorAD = m_esSuministradorAD\n    If IsNull(v) Then rs!x = Null Else rs!x = v",
+    );
+    const input = { backendSchema: schema };
+    const module = JSON.parse(await reportModule(code, input));
+    expect(postgres(module.flatDiagnostics)).toEqual([]);
+    expect(module.skippedRules).toBeUndefined();
+    expect(postgres((await reportForm(code, input)).diagnostics)).toEqual([]);
+    expect((await reportFormFull(code, input)).skippedRules).toBeUndefined();
   });
 
   it("ignores SQL-like prose, comments and VBA date functions outside SQL", async () => {

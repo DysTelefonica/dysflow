@@ -187,13 +187,22 @@ The profile adds warnings without changing existing lint rules. Omit
 | PG007 | Reads from `MSysObjects` |
 | PG008 | Concatenated text in a SQL write that may exceed 255 characters |
 | PG009 | Interpolation in an `ALIKE` pattern without a call to the escape helper |
+| PG010 | A recordset fill guarded by `IsNull(v)` without `IsEmpty(v)` or `Nz` |
+| PG011 | A `Variant` written straight to a required Yes/No field without `Nz(v, 0)` |
 
 The default helper for PG009 is `SqlAlikeContiene`. Set
 `capabilities.lint.alikeEscapeHelper` to a different VBA function name if
 your project uses one. Fixed `ALIKE` pattern literals are not flagged.
 
-This is a source-only check. It does not execute SQL, inspect the schema, or
-rewrite code.
+PG011 needs the backend schema. Pass `backendSchema` to `lint_module` or
+`lint_form_code` as `{ "Table": [{ "name", "type", "nullable" }] }` (the
+`get_schema` shape; a Yes/No column has type `Boolean` and `nullable: false`).
+Without it the result lists PG011 under `skippedRules` with a reason. A rule
+that was skipped has not passed. PG010 and PG011 do not run unless the
+`postgres` profile is on. Both suggest `access-alta-con-id`.
+
+This is a source-only check. It does not execute SQL, read the database, or
+rewrite code. The schema comes from the caller.
 
 It can miss SQL assembled across procedures. Check findings against the actual
 execution path before changing a query.

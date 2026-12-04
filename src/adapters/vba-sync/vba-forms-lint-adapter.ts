@@ -35,7 +35,12 @@ import {
   type LintDiagnostic,
   type LintRuleId,
 } from "../../core/services/form-lint-types.js";
-import { lintPostgresVba, type PostgresFinding } from "../../core/services/postgres-vba-lint.js";
+import {
+  type BackendSchema,
+  lintPostgresVba,
+  type PostgresFinding,
+  skippedPostgresRules,
+} from "../../core/services/postgres-vba-lint.js";
 import type { FormFileSystemPort } from "../../core/services/vba-form-service.js";
 import { stringValue } from "../../core/utils/index.js";
 import type { VbaFormsOrchestrator } from "./vba-forms-types.js";
@@ -59,6 +64,8 @@ export type LintFormCodeInput = {
   rules?: LintRuleId[];
   /** Elevate warnings to errors. */
   strict?: boolean;
+  /** `get_schema` aggregate for the postgres profile rules that need it (PG011). */
+  backendSchema?: BackendSchema;
   projectId?: string;
   projectRoot?: string;
 };
@@ -234,7 +241,12 @@ export class VbaFormsLintAdapter {
       );
       diagnostics.push(...result.diagnostics);
       if (lintProfile === "postgres" && target.clsPath !== undefined) {
-        const findings = lintPostgresVba(clsSource, target.clsPath, postgresAlikeEscapeHelper);
+        const findings = lintPostgresVba(
+          clsSource,
+          target.clsPath,
+          postgresAlikeEscapeHelper,
+          input.backendSchema,
+        );
         diagnostics.push(
           ...findings.map((finding) =>
             input.strict === true ? { ...finding, severity: "error" as const } : finding,
@@ -248,6 +260,9 @@ export class VbaFormsLintAdapter {
       ok: summary.errorsCount === 0 && summary.warningsCount === 0,
       summary,
       diagnostics,
+      ...(lintProfile === "postgres"
+        ? { skippedRules: skippedPostgresRules(input.backendSchema) }
+        : {}),
     });
   }
 

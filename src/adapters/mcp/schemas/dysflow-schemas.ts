@@ -296,6 +296,11 @@ export const LINT_MODULE_SCHEMA: JsonObjectSchema = {
       minLength: 1,
       description: "VBA module name (without extension) to lint.",
     },
+    backendSchema: {
+      type: "object",
+      description:
+        "postgres profile only: backend schema {table:[{name,type,nullable}]} from get_schema. Without it PG011 is reported as skipped.",
+    },
     source: {
       type: "string",
       description:

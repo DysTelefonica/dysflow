@@ -35,9 +35,55 @@ export const POSTGRES_RULES = {
     "An ALIKE pattern contains an interpolated value that is not escaped.",
     "Use the project's ALIKE escape helper (see access-sql-like-portable).",
   ],
+  PG010: [
+    "A recordset fill helper guards a value with IsNull but not IsEmpty, so an Empty Variant reaches the field.",
+    "Treat Empty as well as Null (IsNull(v) Or IsEmpty(v)) or use Nz; see access-alta-con-id.",
+  ],
+  PG011: [
+    "A Variant that can be Empty is assigned straight to a required Yes/No field.",
+    "Assign Nz(v, 0) or handle Empty explicitly before the write; see access-alta-con-id.",
+  ],
 } as const;
 
 export type PostgresRule = keyof typeof POSTGRES_RULES;
+
+/**
+ * Backend table schema, as `get_schema` reports it. The caller supplies it:
+ * the lint never reads a database. A rule that needs it is reported as
+ * skipped, never as passed, when it is absent.
+ */
+export type BackendSchema = Readonly<
+  Record<string, ReadonlyArray<{ name: string; type: string; nullable: boolean }> | undefined>
+>;
+export type SkippedPostgresRule = { rule: PostgresRule; reason: string };
+
+/** Keep only well-formed columns; anything else is treated as "no schema". */
+export function parseBackendSchema(value: unknown): BackendSchema | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const schema: Record<string, Array<{ name: string; type: string; nullable: boolean }>> = {};
+  for (const [table, columns] of Object.entries(value)) {
+    if (!Array.isArray(columns)) continue;
+    schema[table] = columns.flatMap((column) =>
+      typeof column?.name === "string" &&
+      typeof column.type === "string" &&
+      typeof column.nullable === "boolean"
+        ? [{ name: column.name, type: column.type, nullable: column.nullable }]
+        : [],
+    );
+  }
+  return schema;
+}
+
+export function skippedPostgresRules(schema: BackendSchema | undefined): SkippedPostgresRule[] {
+  return schema !== undefined && Object.keys(schema).length > 0
+    ? []
+    : [
+        {
+          rule: "PG011",
+          reason: "No backend schema was provided (pass backendSchema); the rule was not run.",
+        },
+      ];
+}
 export type PostgresFinding = {
   rule: PostgresRule;
   severity: "warning" | "error";
@@ -104,6 +150,100 @@ const RECORDSET_FIELD = new RegExp(
   "i",
 );
 const INDEXED_FIELD = /^([a-z_]\w*)\s*\(\s*\uE000\d+\uE001\s*\)/i;
+
+type FieldAssignment = { field: string | undefined; rhs: string };
+
+const FIELD_ASSIGNMENT = new RegExp(
+  `^(?:${NAME})?\\s*(?:!\\s*(?:(${NAME})|\\[([^\\]]+)\\])|\\.\\s*Fields\\s*\\(\\s*(?:\\uE000(\\d+)\\uE001|[^)]*)\\s*\\)(?:\\s*\\.\\s*Value)?)\\s*=(?!=)\\s*(.+)$`,
+  "i",
+);
+const INDEXED_ASSIGNMENT = new RegExp(
+  `^(${NAME})\\s*\\(\\s*(?:\\uE000(\\d+)\\uE001|[^)=]*)\\)\\s*=(?!=)\\s*(.+)$`,
+  "i",
+);
+
+// Assignments to a recordset field: rs!x, rs![x], rs.Fields(n)[.Value], and
+// rs(n) when the receiver is a known recordset. A With block has no receiver.
+function fieldAssignment(
+  code: string,
+  literals: readonly string[],
+  isRecordset: (name: string) => boolean,
+): FieldAssignment | undefined {
+  const named = FIELD_ASSIGNMENT.exec(code);
+  if (named?.[4] !== undefined) {
+    const literal = named[3] === undefined ? undefined : literals[Number(named[3])];
+    return { field: named[1] ?? named[2] ?? literal, rhs: named[4] };
+  }
+  const indexed = INDEXED_ASSIGNMENT.exec(code);
+  if (indexed?.[1] && indexed[3] !== undefined && isRecordset(indexed[1].toLowerCase())) {
+    const literal = indexed[2] === undefined ? undefined : literals[Number(indexed[2])];
+    return { field: literal, rhs: indexed[3] };
+  }
+  return undefined;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// PG010: an IsNull guard (no IsEmpty, no Nz) whose branches write the guarded
+// value to a recordset field.
+function emptyGuardRows(
+  rows: readonly Statement[],
+  isRecordset: (name: string) => boolean,
+): Statement[] {
+  const flagged: Statement[] = [];
+  for (const [index, row] of rows.entries()) {
+    const guard = /^(?:ElseIf|If)\b(.*?)\bThen\b(.*)$/i.exec(row.code);
+    if (guard?.[1] === undefined) continue;
+    const condition = guard[1];
+    const guarded = [...condition.matchAll(/\bIsNull\s*\(\s*([^()]+?)\s*\)/gi)]
+      .map((match) => match[1] as string)
+      .filter(
+        (value) =>
+          !new RegExp(`\\bIsEmpty\\s*\\(\\s*${escapeRegExp(value)}\\s*\\)`, "i").test(condition),
+      );
+    if (guarded.length === 0 || /\bNz\s*\(/i.test(condition)) continue;
+    const inline = (guard[2] ?? "").trim();
+    const body: string[] = inline ? inline.split(/\bElse\b/i) : [];
+    if (!inline) {
+      let depth = 0;
+      for (const next of rows.slice(index + 1)) {
+        if (/^End (?:Sub|Function|Property)\b/i.test(next.code)) break;
+        if (/^If\b.*\bThen$/i.test(next.code)) depth++;
+        else if (/^End If\b/i.test(next.code)) {
+          if (depth === 0) break;
+          depth--;
+        } else if (depth === 0) body.push(next.code.replace(/^Else\s+/i, ""));
+      }
+    }
+    const writesValue = body.some((part) => {
+      const rhs = fieldAssignment(part.trim(), row.literals, isRecordset)?.rhs.trim();
+      return (
+        rhs !== undefined &&
+        !/^Nz\s*\(/i.test(rhs) &&
+        guarded.some((value) =>
+          new RegExp(`(?<![\\w.])${escapeRegExp(value)}(?![\\w(])`, "i").test(rhs),
+        )
+      );
+    });
+    if (writesValue) flagged.push(row);
+  }
+  return flagged;
+}
+
+function isRequiredYesNo(schema: BackendSchema, table: string | undefined, field: string) {
+  return Object.entries(schema).some(
+    ([name, columns]) =>
+      (table === undefined || name.toLowerCase() === table.toLowerCase()) &&
+      columns?.some(
+        (column) =>
+          column.name.toLowerCase() === field.toLowerCase() &&
+          column.nullable === false &&
+          /^(?:boolean|yes\/no|yesno|bit|dbboolean)$/i.test(column.type),
+      ),
+  );
+}
 
 // Options is the third OpenRecordset argument on Database and Connection, but
 // the second on QueryDef, TableDef and Recordset receivers.
@@ -376,6 +516,7 @@ export function lintPostgresVba(
   source: string,
   file: string,
   alikeEscapeHelper = "SqlAlikeContiene",
+  backendSchema?: BackendSchema,
 ): PostgresFinding[] {
   const rows = statements(source);
   const sql = usedSql(rows);
@@ -388,12 +529,27 @@ export function lintPostgresVba(
       return property?.[1] === undefined ? [] : [property[1].toLowerCase()];
     }),
   );
+  const variantProperties = new Set(
+    rows.flatMap(({ code }) => {
+      const property =
+        /\bProperty\s+Get\s+([a-z_]\w*)\s*\([^)]*\)\s*As\s+Variant\b|\bProperty\s+Let\s+([a-z_]\w*)\s*\(.*\bAs\s+Variant\s*\)$/i.exec(
+          code,
+        );
+      const name = property?.[1] ?? property?.[2];
+      return name === undefined ? [] : [name.toLowerCase()];
+    }),
+  );
+  const schema = skippedPostgresRules(backendSchema).length === 0 ? backendSchema : undefined;
+  const recordsetTables = new Map<string, string>();
+  const emptyChecked = new Set<string>();
   const maxRecordsets = new Set<string>();
   const maxValues = new Set<string>();
   const openedRecordsets = new Set<string>();
   const open = new Map<string, Statement>();
   const withStack: string[] = [];
   let procedure = "";
+  const isRecordset = (name: string) =>
+    openedRecordsets.has(name) || (localTypes.get(name) ?? globalTypes.get(name)) === "recordset";
   const add = (row: Statement, rule: PostgresRule) => {
     const [message, fix] = POSTGRES_RULES[rule];
     findings.set(`${row.line}:${rule}`, {
@@ -406,6 +562,20 @@ export function lintPostgresVba(
       fix,
     });
   };
+
+  // The guard scan runs over the whole file, so it recognizes any recordset
+  // that is opened or declared anywhere in it.
+  const recordsetNames = new Set(
+    rows.flatMap(({ code }) =>
+      [
+        VBA_OPEN.exec(code)?.[1],
+        ...[...code.matchAll(/\b([a-z_]\w*)\s+As\s+(?:DAO\s*\.\s*)?Recordset\b/gi)].map(
+          (match) => match[1],
+        ),
+      ].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])),
+    ),
+  );
+  for (const row of emptyGuardRows(rows, (name) => recordsetNames.has(name))) add(row, "PG010");
 
   for (const row of rows) {
     const code = row.code;
@@ -422,7 +592,11 @@ export function lintPostgresVba(
       openedRecordsets.clear();
       open.clear();
       withStack.length = 0;
+      recordsetTables.clear();
+      emptyChecked.clear();
     }
+    for (const checked of code.matchAll(/\bIsEmpty\s*\(\s*([^()]+?)\s*\)/gi))
+      emptyChecked.add((checked[1] as string).toLowerCase());
     if (/^(?:Dim|Private|Public|Static)\s/i.test(code) || entry) {
       const declaration = entry ? (/\((.*)\)/.exec(code)?.[1] ?? "") : code;
       for (const declared of declaration.matchAll(
@@ -493,6 +667,11 @@ export function lintPostgresVba(
     const recordset = opening?.[1]?.toLowerCase();
     if (opening && recordset) {
       openedRecordsets.add(recordset);
+      const table = /\bOpenRecordset\s*\(\s*(\d+)/i.exec(executable)?.[1];
+      const tableName = table === undefined ? undefined : row.literals[Number(table)];
+      if (tableName !== undefined && !SQL_START.test(tableName))
+        recordsetTables.set(recordset, tableName);
+      else recordsetTables.delete(recordset);
       const source = /\b([a-z_]\w*)\s*\.\s*OpenRecordset\s*\(/i
         .exec(executable)?.[1]
         ?.toLowerCase();
@@ -511,9 +690,32 @@ export function lintPostgresVba(
         if (/\b(?:CreateQueryDef\s*\(|QueryDefs\s*[(!])/i.test(executable))
           localTypes.set(reassigned, "querydef");
         openedRecordsets.delete(reassigned);
+        recordsetTables.delete(reassigned);
         open.delete(reassigned);
         maxRecordsets.delete(reassigned);
       }
+    }
+    const written = schema ? fieldAssignment(executable, row.literals, isRecordset) : undefined;
+    if (schema && written?.field !== undefined) {
+      const receiver =
+        /^([a-z_]\w*)\s*(?:!|\.|\()/i.exec(executable)?.[1]?.toLowerCase() ??
+        withStack.at(-1) ??
+        "";
+      const table = recordsetTables.get(receiver);
+      const value = /^(?:(?:Me|[a-z_]\w*)\s*\.\s*)?([a-z_]\w*)$/i.exec(written.rhs.trim());
+      const variable = value?.[1]?.toLowerCase();
+      const qualified = /\./.test(written.rhs);
+      if (
+        variable !== undefined &&
+        !emptyChecked.has(written.rhs.trim().toLowerCase()) &&
+        !emptyChecked.has(variable) &&
+        (variantProperties.has(variable) ||
+          (!qualified || /^Me\s*\./i.test(written.rhs.trim())
+            ? (localTypes.get(variable) ?? globalTypes.get(variable)) === "variant"
+            : false)) &&
+        isRequiredYesNo(schema, table, written.field)
+      )
+        add(row, "PG011");
     }
     const withRecordset = VBA_WITH.exec(code)?.[1]?.toLowerCase();
     if (/^With\b/i.test(code)) withStack.push(withRecordset ?? "");
