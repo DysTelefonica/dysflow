@@ -356,6 +356,17 @@ function resolveHeartbeatMs(): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_PROGRESS_HEARTBEAT_MS;
 }
 
+const DEFAULT_ABANDONED_RECORD_GRACE_MS = 3_000;
+
+function resolveAbandonedRecordGraceMs(): number {
+  const parsed = Number(process.env.DYSFLOW_ABANDONED_RECORD_GRACE_MS);
+  return process.env.DYSFLOW_ABANDONED_RECORD_GRACE_MS !== undefined &&
+    Number.isFinite(parsed) &&
+    parsed >= 0
+    ? parsed
+    : DEFAULT_ABANDONED_RECORD_GRACE_MS;
+}
+
 /** Starts the keepalive; returns the stop function. No-op without a progress callback. */
 function startProgressHeartbeat(
   toolName: string,
@@ -488,23 +499,29 @@ export async function startWithSdkServer(
         return tool.handler(input, toolContext);
       }),
     );
-    // Issue #2027 — a client that gives up on a long call leaves no other
-    // server-side trace, so record the abandonment the moment it is signalled.
+    // Issue #2027 — a handler that keeps running after the client gave up may
+    // outlive any observer, so it would leave no record. The handler's own
+    // record (actual outcome, e.g. RUNNER_ABORTED, #1834) always wins and is
+    // written exactly once on the normal path; this fallback is written only
+    // when the handler is still running a grace period after the abort.
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
-      const cancelled = cancelledInvocationResult();
-      void recordInvocationBestEffort(invocationContext.recorder, {
-        toolName: name,
-        toolKnown: true,
-        args,
-        result: cancelled,
-        durationMs: performance.now() - startedAt,
-        writeIntent: resolveInvocationWriteIntent(
-          name,
-          true,
+      fallbackTimer = setTimeout(() => {
+        void recordInvocationBestEffort(invocationContext.recorder, {
+          toolName: name,
+          toolKnown: true,
           args,
-          invocationContext.writeExecutionPolicy,
-        ),
-      });
+          result: cancelledInvocationResult(),
+          durationMs: performance.now() - startedAt,
+          writeIntent: resolveInvocationWriteIntent(
+            name,
+            true,
+            args,
+            invocationContext.writeExecutionPolicy,
+          ),
+        });
+      }, resolveAbandonedRecordGraceMs());
+      fallbackTimer.unref?.();
     };
     extra.signal.addEventListener("abort", onAbort, { once: true });
     const stopHeartbeat = startProgressHeartbeat(name, sendProgress);
@@ -514,6 +531,7 @@ export async function startWithSdkServer(
     } finally {
       stopHeartbeat();
       extra.signal.removeEventListener("abort", onAbort);
+      if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
     }
     const invocationRecorder = await resolvePostHandlerInvocationRecorder(
       options,

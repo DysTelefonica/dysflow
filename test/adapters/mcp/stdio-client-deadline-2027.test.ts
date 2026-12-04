@@ -41,6 +41,7 @@ const slowTool = (name: string, ms: number): DysflowMcpTool => ({
 
 afterEach(() => {
   delete process.env.DYSFLOW_PROGRESS_HEARTBEAT_MS;
+  delete process.env.DYSFLOW_ABANDONED_RECORD_GRACE_MS;
 });
 
 describe("MCP client deadline keepalive (#2027)", () => {
@@ -93,7 +94,8 @@ describe("MCP client deadline keepalive (#2027)", () => {
     }
   });
 
-  it("records an invocation when the client abandons a long call", async () => {
+  it("records a fallback only when the handler outlives the abort by the grace period", async () => {
+    process.env.DYSFLOW_ABANDONED_RECORD_GRACE_MS = "30";
     const recorded: InvocationTelemetryEntry[] = [];
     const recorder: InvocationTelemetryRecorder = {
       record: async (entry) => {
@@ -109,7 +111,7 @@ describe("MCP client deadline keepalive (#2027)", () => {
       await sleep(50);
       ac.abort();
       await call;
-      await sleep(60);
+      await sleep(120);
       expect(recorded).toHaveLength(1);
       expect(recorded[0]).toMatchObject({
         tool: "verify_code",
@@ -117,6 +119,42 @@ describe("MCP client deadline keepalive (#2027)", () => {
         errorCode: "MCP_REQUEST_CANCELLED",
       });
       expect(recorded[0]?.durationMs).toBeGreaterThanOrEqual(40);
+    } finally {
+      await close();
+    }
+  });
+
+  it("records once with the handler's own outcome when it honors the abort (#1834)", async () => {
+    process.env.DYSFLOW_ABANDONED_RECORD_GRACE_MS = "30";
+    const recorded: InvocationTelemetryEntry[] = [];
+    const tool: DysflowMcpTool = {
+      name: "query_sql",
+      description: "abortable",
+      handler: async (_i, ctx) => {
+        await new Promise<void>((r) => ctx?.signal?.addEventListener("abort", () => r()));
+        return {
+          content: [{ type: "text", text: "RUNNER_ABORTED" }],
+          isError: true,
+          error: { code: "RUNNER_ABORTED", message: "aborted" },
+        };
+      },
+    };
+    const { client, close } = await harness([tool], {
+      record: async (e) => {
+        recorded.push(e);
+      },
+    });
+    try {
+      const ac = new AbortController();
+      const call = client
+        .callTool({ name: "query_sql", arguments: {} }, undefined, { signal: ac.signal })
+        .catch(() => undefined);
+      await sleep(30);
+      ac.abort();
+      await call;
+      await sleep(100);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.errorCode).toBe("RUNNER_ABORTED");
     } finally {
       await close();
     }

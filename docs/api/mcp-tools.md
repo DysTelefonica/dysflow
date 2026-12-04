@@ -979,7 +979,7 @@ Evidence: `src/adapters/mcp/stdio.ts`, `test/adapters/mcp/stdio-client-deadline-
 - When the request carries `_meta.progressToken`, every tool except `test_vba` sends a heartbeat `notifications/progress` every 15 s while it runs (`progress` counts from 1, `message` is `"<tool> still running (<n>s elapsed)"`, no `total`). A client that resets its request timeout on progress, as `test_vba` already relies on (#1990), keeps a long `verify_code` or `import_modules` on a large front alive instead of ending in `-32001`. Without a token nothing is sent.
 - `DYSFLOW_PROGRESS_HEARTBEAT_MS` sets the cadence in milliseconds; `0` turns the heartbeat off. An invalid value keeps 15 s.
 - `test_vba` keeps its own per-test progress and gets no heartbeat.
-- When the client cancels or abandons a call (`notifications/cancelled`), the server appends an `invocations.jsonl` entry at that moment with `outcome: "error"` and `errorCode: "MCP_REQUEST_CANCELLED"`; the tool is not interrupted, so a later entry records its real outcome. The record shape is unchanged.
+- When the client cancels, the tool still records its own actual outcome once (`RUNNER_ABORTED` when the cancellation reached the executor, #1834). Only when the handler is still running 3 s after the abort (`DYSFLOW_ABANDONED_RECORD_GRACE_MS`) does the server append a fallback `invocations.jsonl` entry with `outcome: "error"` and `errorCode: "MCP_REQUEST_CANCELLED"`; the tool's real outcome is still recorded when it finishes. The record shape is unchanged.
 - A client that neither sends a progress token nor tolerates the tool's duration still receives its result only when the tool finishes; the typed phase-aware timeout is governed by `timeoutMs`.
 
 ---
