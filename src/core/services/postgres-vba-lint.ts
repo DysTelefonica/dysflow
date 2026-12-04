@@ -397,7 +397,7 @@ function usedSql(rows: Statement[]) {
 
 // Mask SQL values before checking identifiers, operators, and function calls.
 // Pattern and date checks also inspect unmasked tokens.
-const SQL_VALUE = /'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
+export const SQL_VALUE = /'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
 
 function isDateExpression(expression: string, dates: ReadonlySet<string>): boolean {
   return (
@@ -733,4 +733,11 @@ export function lintPostgresVba(
     }
   }
   return [...findings.values()].sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
+}
+
+/** Rules that apply to a bare SQL text (no VBA interpolation), e.g. SQL stored in a table. */
+export function lintPostgresSqlText(sql: string): PostgresRule[] {
+  const origin: Statement = { code: "", literals: [], line: 1 };
+  const query = makeQuery(origin, [{ text: sql }]);
+  return sqlRules(query, new Set(), "").filter((rule) => rule !== "PG001" && rule !== "PG009");
 }

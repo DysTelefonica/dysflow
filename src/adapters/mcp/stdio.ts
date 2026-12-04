@@ -809,6 +809,7 @@ function successAccessContext(config: DysflowConfig, cwd = process.cwd()) {
     ...(config.postgresAlikeEscapeHelper === undefined
       ? {}
       : { postgresAlikeEscapeHelper: config.postgresAlikeEscapeHelper }),
+    ...(config.storedSql === undefined ? {} : { storedSql: config.storedSql }),
   });
 }
 

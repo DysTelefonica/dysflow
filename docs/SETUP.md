@@ -204,6 +204,43 @@ that was skipped has not passed. PG010 and PG011 do not run unless the
 This is a source-only check. It does not execute SQL, read the database, or
 rewrite code. The schema comes from the caller.
 
+#### Stored SQL lint
+
+Some applications keep SQL in a backend table column. Declare those columns
+at the top level of `.dysflow/project.json`:
+
+```json
+{
+  "stored_sql": [
+    {
+      "backend": "AGEDYS_DATOS",
+      "table": "TbConsultasDetalle",
+      "columns": ["SQLConsulta", "SQLSimple"],
+      "key": "IDConsulta"
+    }
+  ]
+}
+```
+
+`backend` is the file name of the configured `backendPath` without its
+extension. `key` is optional; without it a finding names the row position.
+
+Run `lint_module({ storedSql: true })`. It reads the rows with a read-only
+`SELECT` and applies PG002, PG003, PG004, and PG007 to each column, plus two
+rules that exist only for stored SQL:
+
+| Rule | Reports |
+|---|---|
+| PGS01 | An Access function such as `Format`, `Year`, `CDbl`, or `IIf` |
+| PGS02 | A Yes/No comparison with `True`, `False`, `Yes`, `No`, or `-1` |
+
+Each warning names the table, row key, column, rule, and the literal
+fragment. The report lists entries it skipped, such as a backend that is not
+the project backend. Without `stored_sql` the tool lints nothing and says so.
+It never executes the stored queries or writes to the backend, and the report
+holds no credentials. Access resolves part of what these rules flag, so
+confirm a warning with the application's own tests.
+
 It can miss SQL assembled across procedures. Check findings against the actual
 execution path before changing a query.
 
