@@ -186,6 +186,11 @@ The profile adds warnings without changing existing lint rules. Omit
 | PG006 | An editing DAO recordset opened without `dbSeeChanges` |
 | PG007 | Reads from `MSysObjects` |
 | PG008 | Concatenated text in a SQL write that may exceed 255 characters |
+| PG009 | Interpolation in an `ALIKE` pattern without a call to the escape helper |
+
+The default helper for PG009 is `SqlAlikeContiene`. Set
+`capabilities.lint.alikeEscapeHelper` to a different VBA function name if
+your project uses one. Fixed `ALIKE` pattern literals are not flagged.
 
 This is a source-only check. It does not execute SQL, inspect the schema, or
 rewrite code.

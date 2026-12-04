@@ -42,6 +42,7 @@ export type ExecutionTarget = Omit<
     | "projectRoot"
     | "projectId"
     | "lintProfile"
+    | "postgresAlikeEscapeHelper"
     | "configSource"
     | "timeoutMs"
   >,

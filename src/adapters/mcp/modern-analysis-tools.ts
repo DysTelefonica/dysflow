@@ -217,8 +217,13 @@ async function resolveVbaSourceFile(
   return await resolveModuleSource(configuredRoot, moduleName);
 }
 
-function withPostgresDiagnostics(report: VbaModuleLintReport, source: string, file: string) {
-  const findings = lintPostgresVba(source, file);
+function withPostgresDiagnostics(
+  report: VbaModuleLintReport,
+  source: string,
+  file: string,
+  alikeEscapeHelper: string | undefined,
+) {
+  const findings = lintPostgresVba(source, file, alikeEscapeHelper);
   const rules = Object.keys(POSTGRES_RULES) as PostgresRule[];
   const diagnostics = { ...report.diagnostics };
   const postgresDiagnostics = Object.fromEntries(
@@ -1428,6 +1433,7 @@ export function createModernAnalysisTools(
                 reportEnvelope,
                 resolvedSource,
                 sourceResolution.file ?? module,
+                projectContext.data.postgresAlikeEscapeHelper,
               )
             : reportEnvelope;
         return {
