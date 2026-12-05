@@ -7,6 +7,11 @@ import { resolvePiFacadeDir } from "./pi-package-manager.js";
 import { getSystemMarkerPath, RUNTIME_MARKER_VERSION } from "./runtime-dir.js";
 import { assertBundledSkillsAvailable } from "./skills-installer.js";
 
+// A cold pnpm store on a slow or busy Windows host can spend several minutes
+// resolving and linking the production graph. Two minutes failed the v4.7.0
+// release E2E on the self-hosted runner; a timeout only bounds a hung install.
+const RUNTIME_DEPENDENCY_INSTALL_TIMEOUT_MS = 600_000;
+
 export type RuntimePaths = {
   runtimeDir: string;
   appDir: string;
@@ -148,7 +153,7 @@ async function copyRuntime(runtimePaths: RuntimePaths, packageRoot: string): Pro
       installArgs.push("--frozen-lockfile");
     }
     await runCommand("pnpm", installArgs, runtimePaths.appDir, {
-      timeoutMs: 120_000,
+      timeoutMs: RUNTIME_DEPENDENCY_INSTALL_TIMEOUT_MS,
     });
   }
 
@@ -201,7 +206,9 @@ async function installPiFacade(runtimePaths: RuntimePaths): Promise<string[]> {
   if (await fileExists(path.join(runtimePaths.piFacadeSource, "pnpm-lock.yaml"))) {
     installArgs.push("--frozen-lockfile");
   }
-  await runCommand("pnpm", installArgs, runtimePaths.piFacadeDest, { timeoutMs: 120_000 });
+  await runCommand("pnpm", installArgs, runtimePaths.piFacadeDest, {
+    timeoutMs: RUNTIME_DEPENDENCY_INSTALL_TIMEOUT_MS,
+  });
   return copiedFiles;
 }
 
