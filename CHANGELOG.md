@@ -1,5 +1,14 @@
 # Changelog
 
+## [v4.7.1] - 2026-12-06
+
+### Changes
+
+- fix(install): allow ten minutes for runtime pnpm installs (#2044)
+- ci(release): allow 180 minutes for the release E2E battery
+
+
+
 ## [v4.7.0] - 2026-12-04
 
 ### Changes
