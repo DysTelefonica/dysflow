@@ -35,4 +35,19 @@ describe("release E2E authority documentation (#1528)", () => {
     expect(checklist).not.toContain("it is NOT run by CI");
     expect(checklist).not.toContain("Run the heavy E2E only at the very end");
   });
+
+  it("allocates at least 300 minutes and keeps release and manual Access E2E budgets aligned", async () => {
+    const [releaseWorkflow, manualWorkflow] = await Promise.all([
+      readFile(".github/workflows/release.yml", "utf8"),
+      readFile(".github/workflows/access-e2e-manual.yml", "utf8"),
+    ]);
+    const releaseE2e = workflowJobBlock(releaseWorkflow, "e2e-validation");
+    const manualE2e = workflowJobBlock(manualWorkflow, "e2e-battery");
+
+    const releaseTimeout = Number(/^\s*timeout-minutes:\s*(\d+)\s*$/m.exec(releaseE2e)?.[1] ?? NaN);
+    const manualTimeout = Number(/^\s*timeout-minutes:\s*(\d+)\s*$/m.exec(manualE2e)?.[1] ?? NaN);
+
+    expect(releaseTimeout).toBeGreaterThanOrEqual(300);
+    expect(manualTimeout).toBe(releaseTimeout);
+  });
 });
