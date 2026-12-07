@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.7.5] - 2026-12-07
+
+### Changes
+
+- ci(release): raise Access E2E job timeout budget to 300 minutes
+
+
+
 ## [v4.7.4] - 2026-12-07
 
 ### Changes
