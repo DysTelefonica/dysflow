@@ -195,6 +195,14 @@ describe("scripts/dysflow-access-runner.ps1 — diagnostics branch (#750)", () =
     // helper function bodies.
     const openAccessPatterns: readonly { name: string; pattern: RegExp }[] = [
       {
+        name: "Get-MsAccessProcesses",
+        pattern: /\$before\s*=\s*Get-MsAccessProcesses\b/,
+      },
+      {
+        name: "Disable-StartupFeatures",
+        pattern: /\$startupInfo\s*=\s*Disable-StartupFeatures\b/,
+      },
+      {
         name: "Open-CanonicalAccess",
         pattern: /\$script:canonicalSession\s*=\s*Open-CanonicalAccess\b/,
       },

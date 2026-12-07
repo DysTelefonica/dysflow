@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.7.4] - 2026-12-07
+
+### Changes
+
+- fix(runner): bypass process scan and DAO startup mutation on doctor diagnostics
+
+
+
 ## [v4.7.3] - 2026-12-07
 
 ### Changes

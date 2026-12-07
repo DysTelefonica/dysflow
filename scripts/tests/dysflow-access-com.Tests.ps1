@@ -135,6 +135,70 @@ Describe "Get-MsAccessProcessesBounded (shared module) — behavioral" {
             # ExtraField must NOT be present — the projected shape has exactly 3 properties.
             ($result[0].PSObject.Properties.Name -contains 'ExtraField') | Should -Be $false
         }
+
+        It "default production path queries CIM in-process with -OperationTimeoutSec without calling Start-Job" {
+            $previousMock = $env:DYSFLOW_MOCK_COM
+            try {
+                Remove-Item Env:DYSFLOW_MOCK_COM -ErrorAction SilentlyContinue
+                Mock Start-Job { throw "Start-Job must not be called on the default production path" }
+                Mock Get-Process { @([PSCustomObject]@{ Id = 7777; Name = 'MSACCESS' }) }
+                Mock Get-CimInstance {
+                    @([PSCustomObject]@{
+                        ProcessId    = 7777
+                        CreationDate = '2026-12-07T13:00:00.000Z'
+                        CommandLine  = 'MSACCESS.EXE -Embedding'
+                        ExtraField   = 'ignored'
+                    })
+                }
+
+                $result = @(Get-MsAccessProcessesBounded -TimeoutSeconds 3)
+
+                $result.Count | Should -Be 1
+                $result[0].ProcessId | Should -Be 7777
+                $result[0].CommandLine | Should -Be 'MSACCESS.EXE -Embedding'
+                ($result[0].PSObject.Properties.Name -contains 'ExtraField') | Should -Be $false
+                Should -Invoke Get-CimInstance -Times 1 -ParameterFilter { $OperationTimeoutSec -eq 3 }
+                Should -Invoke Start-Job -Times 0
+            } finally {
+                if ($null -ne $previousMock) { $env:DYSFLOW_MOCK_COM = $previousMock }
+            }
+        }
+
+        It "default production path short-circuits without querying CIM when Get-Process finds no MSACCESS" {
+            $previousMock = $env:DYSFLOW_MOCK_COM
+            try {
+                Remove-Item Env:DYSFLOW_MOCK_COM -ErrorAction SilentlyContinue
+                Mock Start-Job { throw "Start-Job must not be called" }
+                Mock Get-CimInstance { throw "Get-CimInstance must not be called when no MSACCESS is running" }
+                Mock Get-Process { @() }
+
+                $result = @(Get-MsAccessProcessesBounded -TimeoutSeconds 3)
+
+                $result.Count | Should -Be 0
+                Should -Invoke Get-CimInstance -Times 0
+                Should -Invoke Start-Job -Times 0
+            } finally {
+                if ($null -ne $previousMock) { $env:DYSFLOW_MOCK_COM = $previousMock }
+            }
+        }
+
+        It "default production path returns empty array cleanly when CIM times out or throws" {
+            $previousMock = $env:DYSFLOW_MOCK_COM
+            try {
+                Remove-Item Env:DYSFLOW_MOCK_COM -ErrorAction SilentlyContinue
+                Mock Start-Job { throw "Start-Job must not be called" }
+                Mock Get-Process { @([PSCustomObject]@{ Id = 7777; Name = 'MSACCESS' }) }
+                Mock Get-CimInstance { throw "OperationTimeoutSec expired" }
+
+                $result = @(Get-MsAccessProcessesBounded -TimeoutSeconds 2)
+
+                $result.Count | Should -Be 0
+                Should -Invoke Get-CimInstance -Times 1 -ParameterFilter { $OperationTimeoutSec -eq 2 }
+                Should -Invoke Start-Job -Times 0
+            } finally {
+                if ($null -ne $previousMock) { $env:DYSFLOW_MOCK_COM = $previousMock }
+            }
+        }
     }
 }
 
