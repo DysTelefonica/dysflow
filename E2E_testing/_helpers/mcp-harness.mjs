@@ -113,6 +113,10 @@ export function runMcpHarness(options) {
     let closeWatchdog = null;
     /** @type {Promise<void> | null} */
     let terminationPromise = null;
+    const progressToken =
+      method === "tools/list"
+        ? undefined
+        : (params?._meta?.progressToken ?? `dysflow-e2e-${requestId}`);
 
     const startTermination = () => {
       terminationPromise ??= terminateHarnessChild(child);
@@ -140,17 +144,25 @@ export function runMcpHarness(options) {
       resolve({ ...result, childPid: child.pid, termination });
     };
 
-    primaryTimer = setTimeout(() => {
-      void finish({
-        response,
-        exit: { code: null, signal: "TIMEOUT" },
-        stdout,
-        stderr,
-        timedOut: true,
-        isError: true,
-        text: "Timed out waiting for MCP response",
-      });
-    }, timeoutMs);
+    const armPrimaryTimer = () => {
+      if (settled || finishing) return;
+      if (primaryTimer !== null) {
+        clearTimeout(primaryTimer);
+      }
+      primaryTimer = setTimeout(() => {
+        void finish({
+          response,
+          exit: { code: null, signal: "TIMEOUT" },
+          stdout,
+          stderr,
+          timedOut: true,
+          isError: true,
+          text: "Timed out waiting for MCP response",
+        });
+      }, timeoutMs);
+    };
+
+    armPrimaryTimer();
 
     child.stdout.on("data", (chunk) => {
       if (settled) return;
@@ -168,6 +180,21 @@ export function runMcpHarness(options) {
         try {
           message = JSON.parse(line);
         } catch {
+          continue;
+        }
+        if (message.id === 1 && requestId !== 1) {
+          // Cold Node startup completed and the MCP server answered initialize;
+          // reset the inactivity deadline for the tool call itself.
+          armPrimaryTimer();
+          continue;
+        }
+        if (
+          progressToken !== undefined &&
+          message.method === "notifications/progress" &&
+          message.params?.progressToken === progressToken
+        ) {
+          // Honor MCP keepalive progress heartbeats (#2027/#2040).
+          armPrimaryTimer();
           continue;
         }
         if (message.id !== requestId) continue;
@@ -267,7 +294,15 @@ export function runMcpHarness(options) {
       JSON.stringify(
         method === "tools/list"
           ? { jsonrpc: "2.0", id: requestId, method: "tools/list", params: {} }
-          : { jsonrpc: "2.0", id: requestId, method: "tools/call", params },
+          : {
+              jsonrpc: "2.0",
+              id: requestId,
+              method: "tools/call",
+              params: {
+                ...params,
+                _meta: { ...(params?._meta ?? {}), progressToken },
+              },
+            },
       ) + "\n",
     );
   });
@@ -286,12 +321,12 @@ export async function runMcpSession(options) {
   let buffer = "";
   let stderr = "";
   let closed = false;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void, timer: NodeJS.Timeout}>} */
+  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void, clearTimer: () => void, resetTimer: () => void, progressToken?: string | number}>} */
   const pending = new Map();
 
   const rejectPending = (error) => {
     for (const waiter of pending.values()) {
-      clearTimeout(waiter.timer);
+      waiter.clearTimer();
       waiter.reject(error);
     }
     pending.clear();
@@ -310,10 +345,21 @@ export async function runMcpSession(options) {
       } catch {
         continue;
       }
+      if (
+        message.method === "notifications/progress" &&
+        message.params?.progressToken !== undefined
+      ) {
+        for (const waiter of pending.values()) {
+          if (waiter.progressToken === message.params.progressToken) {
+            waiter.resetTimer();
+          }
+        }
+        continue;
+      }
       const waiter = pending.get(message.id);
       if (waiter === undefined) continue;
       pending.delete(message.id);
-      clearTimeout(waiter.timer);
+      waiter.clearTimer();
       waiter.resolve(message);
     }
   });
@@ -331,12 +377,25 @@ export async function runMcpSession(options) {
   const request = (method, params) => {
     if (closed) return Promise.reject(new Error("MCP session is closed"));
     const id = nextId++;
+    const progressToken = params?._meta?.progressToken;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`Timed out waiting for MCP session response to ${method}`));
-      }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
+      /** @type {NodeJS.Timeout | null} */
+      let timer = null;
+      const clearTimer = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+      const resetTimer = () => {
+        clearTimer();
+        timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(`Timed out waiting for MCP session response to ${method}`));
+        }, timeoutMs);
+      };
+      resetTimer();
+      pending.set(id, { resolve, reject, clearTimer, resetTimer, progressToken });
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   };
@@ -350,9 +409,15 @@ export async function runMcpSession(options) {
     child.stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized", params: {} })}\n`,
     );
+    let callSeq = 0;
     return await run({
       callTool: async (name, args = {}) => {
-        const response = await request("tools/call", { name, arguments: args });
+        callSeq += 1;
+        const response = await request("tools/call", {
+          name,
+          arguments: args,
+          _meta: { progressToken: `dysflow-e2e-session-${callSeq}` },
+        });
         return {
           response,
           isError: Boolean(response?.error || response?.result?.isError),

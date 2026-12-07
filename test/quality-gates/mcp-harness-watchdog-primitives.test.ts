@@ -63,4 +63,13 @@ describe("MCP harness watchdog primitives (#583)", () => {
     // callMcp should be a thin wrapper that delegates to the helper
     expect(text).toMatch(/async\s+function\s+callMcp[\s\S]{0,500}?runMcpHarness\(/);
   });
+
+  it("mcp-e2e.mjs defaults DYSFLOW_E2E_TIMEOUT_MS to at least 120000ms (above the 90s runner timeout)", () => {
+    const text = readText(E2E_SCRIPT);
+    const match = text.match(
+      /timeoutMs\s*=\s*Number\(process\.env\.DYSFLOW_E2E_TIMEOUT_MS\s*\?\?\s*(\d+)\)/,
+    );
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBeGreaterThanOrEqual(120_000);
+  });
 });

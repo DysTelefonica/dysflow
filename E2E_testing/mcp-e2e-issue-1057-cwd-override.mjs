@@ -41,7 +41,7 @@ const sandboxRoot = join(scriptDir, "cwd-override-sandbox");
 const projectA = join(sandboxRoot, "project-a");
 const projectB = join(sandboxRoot, "project-b");
 const notAProject = join(sandboxRoot, "not-a-project");
-const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 30000);
+const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 120000);
 const closeWatchdogMs = Number(process.env.DYSFLOW_E2E_CLOSE_WATCHDOG_MS ?? 5000);
 
 const failures = [];

@@ -153,6 +153,64 @@ describe("MCP harness watchdog (#583)", () => {
     expect(result.isError).toBe(true);
     expect(result.text).toContain("Timed out");
   });
+
+  it("sends a progressToken on tools/call and resets timeoutMs on initialize and notifications/progress", async () => {
+    const child = new FakeChild();
+    let capturedProgressToken: string | number | undefined;
+    child.stdin.write = (serialized: string) => {
+      child.stdinWrites.push(serialized);
+      const frame = JSON.parse(serialized) as {
+        id?: number;
+        method: string;
+        params?: { _meta?: { progressToken?: string | number } };
+      };
+      if (frame.method === "tools/call") {
+        capturedProgressToken = frame.params?._meta?.progressToken;
+      }
+      return true;
+    };
+
+    const harnessPromise = runMcpHarness({
+      child: child as unknown as Parameters<typeof runMcpHarness>[0]["child"],
+      requestId: 2,
+      method: "tools/call",
+      params: { name: "get_schema", arguments: { tableName: "TbNoConformidades" } },
+      timeoutMs: 120,
+      closeWatchdogMs: 10_000,
+    });
+
+    // Total elapsed (70 + 70 + 70 = 210ms) exceeds timeoutMs (120ms), but each
+    // gap is < 120ms thanks to initialize + progress heartbeats (#2027/#2040).
+    await new Promise((r) => setTimeout(r, 70));
+    expect(capturedProgressToken).toBeDefined();
+    child.stdout.emit(
+      "data",
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: {} },
+      })}\n`,
+    );
+
+    await new Promise((r) => setTimeout(r, 70));
+    child.stdout.emit(
+      "data",
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/progress",
+        params: { progressToken: capturedProgressToken, progress: 1 },
+      })}\n`,
+    );
+
+    await new Promise((r) => setTimeout(r, 70));
+    child.stdout.emit("data", `${JSON.stringify(RESPONSE)}\n`);
+    child.emit("close", 0, null);
+
+    const result = await harnessPromise;
+    expect(result.timedOut).toBe(false);
+    expect(result.isError).toBe(false);
+    expect(result.text).toBe("ok");
+  });
 });
 
 describe("MCP persistent session harness", () => {
@@ -204,5 +262,67 @@ describe("MCP persistent session harness", () => {
       2,
     );
     expect(child.killCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  it("resets the callTool deadline when matching notifications/progress heartbeats arrive", async () => {
+    const child = new FakeChild();
+    child.stdin.write = (serialized: string) => {
+      child.stdinWrites.push(serialized);
+      const frame = JSON.parse(serialized) as {
+        id?: number;
+        method: string;
+        params?: { name?: string; _meta?: { progressToken?: string | number } };
+      };
+      if (frame.method === "initialize" && frame.id !== undefined) {
+        queueMicrotask(() => {
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              id: frame.id,
+              result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: {} },
+            })}\n`,
+          );
+        });
+      } else if (frame.method === "tools/call" && frame.id !== undefined) {
+        const token = frame.params?._meta?.progressToken;
+        const id = frame.id;
+        setTimeout(() => {
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              method: "notifications/progress",
+              params: { progressToken: token, progress: 1 },
+            })}\n`,
+          );
+        }, 70);
+        setTimeout(() => {
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+                isError: false,
+              },
+            })}\n`,
+          );
+        }, 150);
+      }
+      return true;
+    };
+
+    const result = await runMcpSession({
+      child: child as unknown as Parameters<typeof runMcpSession>[0]["child"],
+      timeoutMs: 110,
+      run: async ({ callTool }) => {
+        const res = await callTool("sync_binary");
+        return JSON.parse(res.text) as { ok: boolean };
+      },
+    });
+
+    expect(result).toEqual({ ok: true });
   });
 });
