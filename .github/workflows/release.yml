@@ -132,8 +132,10 @@ jobs:
     # The full battery plus the four real Access idempotence journeys exceeded
     # 30 minutes in v4.4.13, and run 40395781420 (2026-10-27) was still running
     # its last scenarios when the 60-minute limit cancelled it. Retain every
-    # assertion and allow completion headroom.
-    timeout-minutes: 120
+    # assertion and allow completion headroom. For v4.7.0 (run 47329567286,
+    # 2026-12-05) the battery was still passing after 1h44m when the
+    # 120-minute limit cancelled it, so the limit is now 180 minutes.
+    timeout-minutes: 180
 
     permissions:
       contents: read
