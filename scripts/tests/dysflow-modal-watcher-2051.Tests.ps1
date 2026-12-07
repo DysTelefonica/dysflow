@@ -12,7 +12,8 @@
 .NOTES
     The watcher tests construct Dysflow.ModalWatcher directly with killAllowed = true and only
     ever target a child process this file started; AfterEach stops any child still alive.
-    Real-window tests need an interactive Windows desktop and are skipped elsewhere.
+    Real-window tests open MessageBoxes on the desktop: they run only with
+    DYSFLOW_PESTER_REAL_WINDOWS=1 on an interactive Windows session.
 #>
 
 BeforeAll {
@@ -46,7 +47,7 @@ BeforeAll {
         Param($Watcher, [int]$TimeoutMs = 15000)
         $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
         while ((Get-Date) -lt $deadline) {
-            if ($null -ne $Watcher.Detection) { return $Watcher.Detection }
+            if ($null -ne $Watcher.Detection) { return $Watcher.Settle(10000) }
             Start-Sleep -Milliseconds 100
         }
         return $null
@@ -55,10 +56,16 @@ BeforeAll {
 }
 
 BeforeDiscovery {
-    $script:CanShowWindows = ($IsWindows -ne $false) -and [Environment]::UserInteractive
+    # Real-window tests open MessageBoxes on the desktop, so they are opt-in.
+    $script:CanShowWindows = ($IsWindows -ne $false) -and [Environment]::UserInteractive -and $env:DYSFLOW_PESTER_REAL_WINDOWS -eq '1'
 }
 
 Describe "Modal watcher (#2051)" {
+AfterAll {
+    foreach ($child in @($script:Children)) {
+        if (-not $child.HasExited) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
 AfterEach {
     foreach ($child in @($script:Children)) {
         if (-not $child.HasExited) { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
@@ -89,6 +96,18 @@ Describe "Classify (#2051)" {
     It "accepts null and empty inputs" {
         [Dysflow.ModalWatcher]::Classify($null, $null, $null) | Should -Be "modal"
         [Dysflow.ModalWatcher]::Classify("", "", [string[]]@()) | Should -Be "modal"
+    }
+}
+
+Describe "ModuleFromTitle (#2051)" {
+    It "reads the module from the VBE title in break mode" {
+        [Dysflow.ModalWatcher]::ModuleFromTitle("Microsoft Visual Basic para Aplicaciones - smoke-broken-sandbox [interrupción] - [modBroken (Código)]") | Should -Be "modBroken"
+        [Dysflow.ModalWatcher]::ModuleFromTitle("Microsoft Visual Basic for Applications - Db1 [break] - [Form_frmMain (Code)]") | Should -Be "Form_frmMain"
+    }
+
+    It "returns null when the title names no module" {
+        [Dysflow.ModalWatcher]::ModuleFromTitle("Microsoft Visual Basic para Aplicaciones - smoke") | Should -BeNullOrEmpty
+        [Dysflow.ModalWatcher]::ModuleFromTitle($null) | Should -BeNullOrEmpty
     }
 }
 
@@ -128,17 +147,15 @@ Describe "Real dialogs (#2051)" {
         } finally { $watcher.Dispose() }
     }
 
-    It "presses OK on a compile dialog and lets the call return without a kill" -Skip:(-not $script:CanShowWindows) {
+    It "presses OK on a compile dialog, then stops the owned PID" -Skip:(-not $script:CanShowWindows) {
         $child = Start-DialogChild -Title "Microsoft Visual Basic for Applications" -Text "Compile error: Variable not defined" -ExitCode 7
         $watcher = New-Object Dysflow.ModalWatcher($child.Id, $child.ProcessName, 200, 0, 5000, $true)
         try {
             $watcher.Start()
             $detection = Wait-Detection -Watcher $watcher
             $detection.Kind | Should -Be "compile"
-            $detection.Action | Should -Be "pressed"
+            $detection.Action | Should -BeLike "pressed-then-terminated:*"
             $child.WaitForExit(10000) | Should -BeTrue
-            $child.ExitCode | Should -Be 7
-            $watcher.Release()
         } finally { $watcher.Dispose() }
     }
 
@@ -240,16 +257,17 @@ Describe "New-DysflowModalFailure (#2051)" {
         $failure.error.details.currentTest | Should -Be "Test_A"
     }
 
-    It "carries the dialog for dialog kinds and module and line only for compile" {
+    It "carries the dialog for dialog kinds and component and line only for compile" {
         $compile = New-DysflowModalFailure -Detection (New-Detection -Kind compile -Title "VBA" -Text "Compile error" -Buttons @("OK", "Help")) -CurrentTest "Test_A" -ModuleName "modFoo" -Line 12
         $compile.error.details.dialog.title | Should -Be "VBA"
         $compile.error.details.dialog.text | Should -Be "Compile error"
         @($compile.error.details.dialog.buttons) | Should -Be @("OK", "Help")
-        $compile.error.details.module | Should -Be "modFoo"
-        $compile.error.details.line | Should -Be 12
+        $compile.component | Should -Be "modFoo"
+        $compile.line | Should -Be 12
 
         $modal = New-DysflowModalFailure -Detection (New-Detection -Kind modal) -CurrentTest "Test_A"
-        $modal.error.details.Contains("module") | Should -BeFalse
+        $modal.PSObject.Properties.Name | Should -Not -Contain "component"
+        $modal.PSObject.Properties.Name | Should -Not -Contain "line"
         $modal.error.details.dialog.title | Should -Be "T"
     }
 

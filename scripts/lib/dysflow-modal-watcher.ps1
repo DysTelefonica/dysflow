@@ -7,7 +7,9 @@
 # the outer timeout kills it, with no hint of the cause. The watcher runs on
 # its own thread, finds visible #32770 dialogs owned by the one Access PID the
 # session attributed, records what they say, and unblocks the call:
-#   compile -> presses the dialog's OK button, so the VBA call aborts;
+#   compile -> presses OK; the VBE enters break mode and the call never returns,
+#              so it reads the failing module from the VBE title, then terminates
+#              the owned PID;
 #   runtime -> presses End, so the VBA call aborts;
 #   modal   -> terminates the owned PID (answering it would feed the code a
 #              fake reply);
@@ -36,6 +38,7 @@ namespace Dysflow
         public string Text;
         public string[] Buttons;
         public string Action;
+        public string Module;
         public long Hwnd;
     }
 
@@ -66,6 +69,7 @@ namespace Dysflow
         private readonly int graceMs;
         private readonly bool killAllowed;
         private readonly object gate = new object();
+        private readonly ManualResetEvent settled = new ManualResetEvent(false);
         private Thread thread;
         private volatile bool stopping;
         private volatile bool released;
@@ -84,6 +88,15 @@ namespace Dysflow
         }
 
         public ModalDialogInfo Detection { get { lock (gate) { return detection; } } }
+
+        // The detection once the watcher finished acting on it (button pressed or PID
+        // terminated), or as it stands after timeoutMs. Null when nothing was detected.
+        public ModalDialogInfo Settle(int timeoutMs)
+        {
+            if (Detection == null) { return null; }
+            settled.WaitOne(timeoutMs);
+            return Detection;
+        }
 
         public void Start()
         {
@@ -167,8 +180,13 @@ namespace Dysflow
                         if (dialogs.Count > 0)
                         {
                             ModalDialogInfo dialog = dialogs[0];
-                            dialog.Action = Act(dialog);
+                            dialog.Action = "acting";
+                            // Published before acting: the run must stop at this test even
+                            // when acting unblocks the call before the action completes.
                             lock (gate) { detection = dialog; }
+                            string action = Act(dialog);
+                            lock (gate) { dialog.Action = action; }
+                            settled.Set();
                             actedAt = DateTime.UtcNow;
                         }
                         else if (stallMs > 0 && (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastBeatTicks)) > TimeSpan.FromMilliseconds(stallMs).Ticks)
@@ -178,14 +196,18 @@ namespace Dysflow
                             stalled.Title = "";
                             stalled.Text = "";
                             stalled.Buttons = new string[0];
-                            stalled.Action = Terminate();
+                            stalled.Action = "acting";
                             lock (gate) { detection = stalled; }
+                            string stalledAction = Terminate();
+                            lock (gate) { stalled.Action = stalledAction; }
+                            settled.Set();
                             return;
                         }
                     }
                     else if (current.Action == "pressed" && !released && (DateTime.UtcNow - actedAt).TotalMilliseconds > graceMs)
                     {
-                        current.Action = "pressed-then-terminated:" + Terminate();
+                        string graceAction = "pressed-then-terminated:" + Terminate();
+                        lock (gate) { current.Action = graceAction; }
                         return;
                     }
                     else if (current.Action != "pressed" || released)
@@ -204,8 +226,47 @@ namespace Dysflow
         private string Act(ModalDialogInfo dialog)
         {
             string caption = ChooseButton(dialog.Kind, dialog.Buttons);
-            if (caption != null && Press(new IntPtr(dialog.Hwnd), caption)) { return "pressed"; }
+            if (caption != null && Press(new IntPtr(dialog.Hwnd), caption))
+            {
+                if (dialog.Kind != "compile") { return "pressed"; }
+                // After OK on a compile error the VBE enters break mode and shows the failing
+                // module; the blocked call never returns. Read the module, then stop the PID.
+                string module = null;
+                for (int waited = 0; module == null && waited < 5000; waited += 250)
+                {
+                    Thread.Sleep(250);
+                    module = ModuleFromVbeTitle(pid);
+                }
+                lock (gate) { dialog.Module = module; }
+                return "pressed-then-terminated:" + Terminate();
+            }
             return Terminate();
+        }
+
+        // "Microsoft Visual Basic para Aplicaciones - <project> [interrupcion] - [modBroken (Codigo)]"
+        public static string ModuleFromTitle(string title)
+        {
+            if (string.IsNullOrEmpty(title)) { return null; }
+            int open = title.LastIndexOf("[");
+            if (open < 0) { return null; }
+            int paren = title.IndexOf(" (", open);
+            if (paren <= open + 1) { return null; }
+            return title.Substring(open + 1, paren - open - 1);
+        }
+
+        private static string ModuleFromVbeTitle(int pid)
+        {
+            string module = null;
+            EnumWindows(delegate (IntPtr hWnd, IntPtr lParam)
+            {
+                uint owner;
+                GetWindowThreadProcessId(hWnd, out owner);
+                if (owner != (uint)pid || ClassOf(hWnd) != "wndclass_desked_gsk") { return true; }
+                string found = ModuleFromTitle(TextOf(hWnd));
+                if (found != null) { module = found; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return module;
         }
 
         private static bool Press(IntPtr dialog, string caption)
@@ -306,7 +367,7 @@ function Start-DysflowModalWatcher {
 }
 
 # The typed failure for a detection, in the shape the #1911 compile failure uses.
-# Module and line come from the VBE only for a compile dialog the watcher dismissed.
+# component and line come from the VBE only for a compile dialog the watcher dismissed.
 function New-DysflowModalFailure {
     [CmdletBinding()]
     Param(
@@ -332,13 +393,46 @@ function New-DysflowModalFailure {
     } else {
         $details.stallTimeoutMs = $StallMs
     }
-    if ($kind -eq "compile") {
-        $details.module = if ([string]::IsNullOrWhiteSpace($ModuleName)) { $null } else { $ModuleName }
-        $details.line = $Line
-    }
-    return [pscustomobject]@{
+    $failure = [ordered]@{
         ok    = $false
         phase = "test"
         error = [ordered]@{ code = $code; message = $message; details = $details }
     }
+    # Same top-level fields as the #1911 compile failure; the adapter maps them to details.firstError.
+    if ($kind -eq "compile") {
+        if (-not [string]::IsNullOrWhiteSpace($ModuleName)) { $failure.component = $ModuleName }
+        if ($null -ne $Line) { $failure.line = [int]$Line }
+    }
+    return [pscustomobject]$failure
+}
+
+# The typed failure for a detection the run observed after the blocked call returned.
+# For a compile dialog the watcher read the module from the VBE title before it stopped
+# the PID. If Access is still alive (control came back after OK), the VBE also gives
+# the line: read it, best effort.
+function Resolve-DysflowModalFailure {
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory = $true)]$Detection,
+        $AccessApplication = $null,
+        [AllowEmptyString()][string]$CurrentTest = "",
+        [int]$StallMs = 0
+    )
+    $moduleName = if ([string]::IsNullOrWhiteSpace([string]$Detection.Module)) { $null } else { [string]$Detection.Module }
+    $line = $null
+    if ([string]$Detection.Kind -eq "compile" -and $null -ne $AccessApplication) {
+        try {
+            # A stopped Access can answer $null instead of throwing: never let that erase
+            # the module the watcher already read.
+            $pane = $AccessApplication.VBE.ActiveCodePane
+            if ($null -ne $pane) {
+                $paneModule = [string]$pane.CodeModule.Parent.Name
+                if (-not [string]::IsNullOrWhiteSpace($paneModule)) { $moduleName = $paneModule }
+                $startLine = 0; $startColumn = 0; $endLine = 0; $endColumn = 0
+                $pane.GetSelection([ref]$startLine, [ref]$startColumn, [ref]$endLine, [ref]$endColumn)
+                if ($startLine -gt 0) { $line = [int]$startLine }
+            }
+        } catch { Write-Debug "Resolve-DysflowModalFailure: $_" }
+    }
+    return New-DysflowModalFailure -Detection $Detection -CurrentTest $CurrentTest -StallMs $StallMs -ModuleName $moduleName -Line $line
 }

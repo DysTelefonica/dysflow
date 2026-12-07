@@ -183,6 +183,8 @@ Describe "Remove-TestSandbox — pure helper (issue #1013 RED)" {
 
 Describe "Invoke-RunTestsAction — sandbox integration (issue #1013 RED)" {
     BeforeAll {
+        # #2051 - Invoke-RunTestsAction starts the modal watcher (a no-op under DYSFLOW_MOCK_COM).
+        . (Resolve-Path (Join-Path $PSScriptRoot ".." "lib" "dysflow-modal-watcher.ps1")).Path
         $script:VbaManagerPath = Join-Path $PSScriptRoot ".." "dysflow-vba-manager.ps1"
         $ast = [System.Management.Automation.Language.Parser]::ParseFile(
             (Resolve-Path $script:VbaManagerPath).Path, [ref]$null, [ref]$null
