@@ -39,7 +39,11 @@ const EXECUTION_MAPPINGS = {
     "Run-Tests",
     true,
     () => [],
-    (input) => ({ proceduresJson: directTestProceduresJson(input) }),
+    (input) => ({
+      proceduresJson: directTestProceduresJson(input),
+      // Issue #2051 — forwarded as -StallTimeoutMs only when set.
+      ...(typeof input.stallTimeoutMs === "number" ? { stallTimeoutMs: input.stallTimeoutMs } : {}),
+    }),
   ),
   run_vba: mapping(
     "Run-Procedure",

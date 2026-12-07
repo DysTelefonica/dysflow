@@ -21,6 +21,17 @@ Before it runs any test, `test_vba` compiles the sandbox copy: `RunCommand(126)`
 
 A compile error still fails the RED rule of HR-1: a RED counts only when it fails on the expected assertion.
 
+## Blocking dialogs and stalls are reported, not waited out
+
+While the tests run, a watcher on the sandbox Access PID looks for blocking dialogs every 500 ms (issue #2051, `scripts/lib/dysflow-modal-watcher.ps1`). The run stops at the blocked test and returns a typed error with `error.details.dialog` (title, text, buttons) and `error.details.currentTest`:
+
+- A VBE compile-error dialog, for example from form code-behind the pre-compile cannot confirm: OK is pressed, Access enters break mode, the watcher reads the module from the VBE window title and stops the sandbox Access: `VBA_COMPILE_ERROR` with `error.details.firstError.module` (no line).
+- A runtime *Debug/End* dialog: End is pressed, `VBA_RUNTIME_ERROR_DIALOG`.
+- Any other dialog (`MsgBox`, `InputBox`, a modal form): the sandbox Access is stopped, `VBA_MODAL_BLOCKED`.
+- With `stallTimeoutMs`, no test finishing for that long with no dialog open: the sandbox Access is stopped, `VBA_TEST_STALLED`.
+
+The watcher stops only the PID the session owns, and only when it is an `MSACCESS` process (HR-2).
+
 ## Long runs: start detached, keep working, fetch the result
 
 A synchronous `test_vba` holds the MCP call until the last test ends. A plan that runs longer than the client's request timeout (often 60 s) needs another shape; an ad-hoc stdio client that keeps the call open is no longer needed (issue #1993).
