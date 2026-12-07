@@ -1,13 +1,12 @@
 import { logSwallowedIoError } from "../utils/log-swallowed-io-error.js";
 import type { OsProcessInfo } from "./access-operation-cleanup.js";
 
-export const PROCESS_INSPECTOR_TIMEOUT_MS = 10_000;
+export const PROCESS_INSPECTOR_TIMEOUT_MS = 30_000;
 
 const DMTF_PATTERN = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\.(\d{6})([+-]\d{3})$/;
 
 /**
- * #2017 — the probe runs its CIM query inside `Start-Job`, so `CreationDate`
- * returns through `Receive-Job` as a deserialized DateTime, which
+ * #2017 — `Get-CimInstance` exposes `CreationDate` as a .NET `DateTime`, which
  * Windows PowerShell 5.1 `ConvertTo-Json` writes as `"\/Date(<ms>)\/"`
  * (optionally followed by a `+hhmm` offset). `<ms>` is milliseconds since the
  * Unix epoch in UTC; the offset never changes the instant.

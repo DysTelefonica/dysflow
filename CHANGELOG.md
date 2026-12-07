@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.7.2] - 2026-12-07
+
+### Changes
+
+- fix(process): run Windows CIM process scan in-process without Start-Job
+
+
+
 ## [v4.7.1] - 2026-12-06
 
 ### Changes

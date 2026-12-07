@@ -1,13 +1,19 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const mockExecFile = vi.fn();
-vi.mock("node:child_process", () => ({
-  execFile: (...args: unknown[]) => mockExecFile(...args),
-}));
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    execFile: (...args: unknown[]) => mockExecFile(...args),
+  };
+});
 
 import {
+  buildAccessProcessQueryScript,
   WindowsMsAccessProcessInspector,
   WindowsMsAccessProcessScanner,
   WindowsProcessKiller,
@@ -84,10 +90,10 @@ describe("WindowsProcessKiller", () => {
 });
 
 describe("PROCESS_INSPECTOR_TIMEOUT_MS", () => {
-  it("is a positive integer of at most 10 seconds", () => {
+  it("allows enough headroom for cold PowerShell startup plus the bounded CIM timeout under load", () => {
     expect(Number.isInteger(PROCESS_INSPECTOR_TIMEOUT_MS)).toBe(true);
-    expect(PROCESS_INSPECTOR_TIMEOUT_MS).toBeGreaterThan(0);
-    expect(PROCESS_INSPECTOR_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+    expect(PROCESS_INSPECTOR_TIMEOUT_MS).toBeGreaterThanOrEqual(20_000);
+    expect(PROCESS_INSPECTOR_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
   });
 
   it("is wired into getProcess — a timeout-style execFile rejection propagates to the caller", async () => {
@@ -514,3 +520,55 @@ describe("normalizeProcessList — swallowed-I/O diagnostics (#478)", () => {
     spy.mockRestore();
   });
 });
+
+describe.runIf(process.platform === "win32")(
+  "buildAccessProcessQueryScript — PowerShell 5.1 execution",
+  () => {
+    function runPsScript(preamble: string, script: string): string {
+      const result = spawnSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", `${preamble}; ${script}`],
+        { encoding: "utf8", windowsHide: true, timeout: 15_000 },
+      );
+      if (result.error) throw result.error;
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout;
+    }
+
+    it("falls back to Get-Process with MSACCESS.EXE image name when CIM throws or times out", () => {
+      const preamble = [
+        "function Get-Process { @([pscustomobject]@{ Id = 4242; Name = 'MSACCESS'; StartTime = [datetime]::Parse('2026-12-07T10:00:00Z'); MainWindowHandle = [IntPtr]::Zero }) }",
+        "function Get-CimInstance { throw [TimeoutException]::new('CIM timed out') }",
+      ].join("; ");
+
+      const stdout = runPsScript(
+        preamble,
+        buildAccessProcessQueryScript("Name='MSACCESS.EXE'", "MSACCESS"),
+      );
+
+      expect(normalizeProcessList(stdout)).toEqual([
+        {
+          pid: 4242,
+          name: "MSACCESS.EXE",
+          startTime: "2026-12-07T10:00:00.000Z",
+          commandLine: undefined,
+          mainWindowHandle: 0,
+        },
+      ]);
+    });
+
+    it("returns an empty list when the process exits between the Get-Process probe and CIM", () => {
+      const preamble = [
+        "function Get-Process { @([pscustomobject]@{ Id = 4242; Name = 'MSACCESS'; StartTime = [datetime]::Parse('2026-12-07T10:00:00Z'); MainWindowHandle = [IntPtr]::Zero }) }",
+        "function Get-CimInstance { @() }",
+      ].join("; ");
+
+      const stdout = runPsScript(
+        preamble,
+        buildAccessProcessQueryScript("Name='MSACCESS.EXE'", "MSACCESS"),
+      );
+
+      expect(normalizeProcessList(stdout)).toEqual([]);
+    });
+  },
+);

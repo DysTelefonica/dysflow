@@ -27,32 +27,36 @@ describe("#1494 Access process query script", () => {
   const scanScript = () => buildAccessProcessQueryScript("Name='MSACCESS.EXE'", "MSACCESS");
   const inspectScript = () => buildAccessProcessQueryScript("ProcessId=4242", "MSACCESS", 4242);
 
-  it("probes for a live Access process before doing any other work", () => {
+  it("probes for a live Access process before running the in-process CIM query", () => {
     const script = scanScript();
     const probeAt = script.indexOf("Get-Process");
-    const jobAt = script.indexOf("Start-Job");
     const cimAt = script.indexOf("Get-CimInstance");
 
     expect(probeAt).toBeGreaterThanOrEqual(0);
-    expect(jobAt).toBeGreaterThan(probeAt);
     expect(cimAt).toBeGreaterThan(probeAt);
   });
 
-  it("exits before the background job when the probe finds nothing", () => {
+  it("exits before the CIM query when the probe finds nothing", () => {
     const script = scanScript();
     const exitAt = script.indexOf("exit 0");
-    const jobAt = script.indexOf("Start-Job");
+    const cimAt = script.indexOf("Get-CimInstance");
 
     expect(exitAt, "script must carry an early exit").toBeGreaterThanOrEqual(0);
-    expect(exitAt, "the early exit must precede the background job").toBeLessThan(jobAt);
+    expect(exitAt, "the early exit must precede the CIM query").toBeLessThan(cimAt);
   });
 
   it("short-circuits the PID-scoped inspect path too", () => {
     const script = inspectScript();
-    expect(script.indexOf("exit 0")).toBeLessThan(script.indexOf("Start-Job"));
+    expect(script.indexOf("exit 0")).toBeLessThan(script.indexOf("Get-CimInstance"));
     // The PID filter must survive the short-circuit, or inspect would widen to
     // every Access process.
     expect(script).toContain("4242");
+  });
+
+  it("runs CIM in-process with an operation timeout instead of spawning Start-Job", () => {
+    const script = scanScript();
+    expect(script).not.toContain("Start-Job");
+    expect(script).toContain("-OperationTimeoutSec");
   });
 
   it("still asks CIM for CommandLine — orphan matching depends on it", () => {
