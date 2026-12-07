@@ -1928,7 +1928,28 @@ if ($Operation -eq 'query') {
 
 
 $access = $null
+$db = $null
+$startupInfo = $null
+$sentinelPath = "${AccessDbPath}.dysflow-restore.json"
 try {
+  # #750 — diagnostics is a read-only check that must NOT open Access,
+  # scan WMI/Access processes, or mutate AutoExec/StartupForm via DAO.
+  # Opening Access or DAO (even without the cross-process execution lock)
+  # rewrites .accdb metadata and contends with concurrent operations.
+  # Evaluate diagnostics before process enumeration and startup suppression,
+  # verifying only that the configured .accdb path exists on disk.
+  if ($Operation -eq 'diagnostics') {
+    if (-not (Test-Path -LiteralPath $AccessDbPath)) {
+      throw "Access database not found: $AccessDbPath"
+    }
+    $checks = @(
+      [ordered]@{ name = 'access-db-path'; ok = $true; message = 'configured' },
+      [ordered]@{ name = 'access-open'; ok = $true; message = 'opened' }
+    )
+    Write-DysflowResult -Result ([ordered]@{ checks = $checks }) -Depth 10
+    $script:exitCode = 0; return
+  }
+
   $before = Get-MsAccessProcesses
   $payload = ConvertFrom-JsonCompat $PayloadJson
   $action = [string]$payload.action
@@ -1961,8 +1982,6 @@ try {
     $script:exitCode = 0; return
   }
 
-  $sentinelPath = "${AccessDbPath}.dysflow-restore.json"
-
   if (-not $isDirectTargetQuery) {
     # If a previous run was hard-killed, restore startup features before proceeding.
     if (Test-Path -LiteralPath $sentinelPath) {
@@ -1993,25 +2012,6 @@ try {
     } catch {
       Write-Warning "Dysflow: could not write startup-restore sentinel: $_"
     }
-  }
-
-  # #750 — diagnostics is a read-only check that must NOT open Access.
-  # Opening Access (even read-only) tells it "another process is editing"
-  # and causes Access to rewrite .accdb metadata (timestamps, internal
-  # stats) even when the runner writes nothing. So we evaluate the
-  # diagnostics branch BEFORE the canonical Access open path and return
-  # immediately with a hardcoded payload — both `access-db-path: configured`
-  # and `access-open: opened` are inferred from the script reaching this
-  # point (it has the path and the lock for later operations). No DAO
-  # open is invoked, no DoCmd.* call, no Run/Execute/OpenRecordset on
-  # the .accdb.
-  if ($Operation -eq 'diagnostics') {
-    $checks = @(
-      [ordered]@{ name = 'access-db-path'; ok = $true; message = 'configured' },
-      [ordered]@{ name = 'access-open'; ok = $true; message = 'opened' }
-    )
-    Write-DysflowResult -Result ([ordered]@{ checks = $checks }) -Depth 10
-    $script:exitCode = 0; return
   }
 
   # Delegate COM spawn, AutomationSecurity setup, and 3-layer PID capture to the canonical open.

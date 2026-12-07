@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Shared COM helpers for dysflow scripts that open Microsoft Access.
@@ -182,18 +182,35 @@ function Get-MsAccessProcessesBounded {
         [scriptblock]$WmiScriptBlock = { Get-CimInstance Win32_Process -Filter "Name = 'MSACCESS.EXE'" -ErrorAction SilentlyContinue }
     )
 
-    if ($env:DYSFLOW_MOCK_COM -eq '1' -and ($PSBoundParameters.ContainsKey('WmiScriptBlock') -eq $false)) {
-        return @(
-            [PSCustomObject]@{
-                ProcessId    = 1234
-                CreationDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
-                CommandLine  = "MSACCESS.EXE /embedding"
-            }
-        )
+    if (-not $PSBoundParameters.ContainsKey('WmiScriptBlock')) {
+        if ($env:DYSFLOW_MOCK_COM -eq '1') {
+            return @(
+                [PSCustomObject]@{
+                    ProcessId    = 1234
+                    CreationDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+                    CommandLine  = "MSACCESS.EXE /embedding"
+                }
+            )
+        }
+
+        if (@(Get-Process -Name 'MSACCESS' -ErrorAction SilentlyContinue).Count -eq 0) {
+            return @()
+        }
+
+        # Query CIM in-process with -OperationTimeoutSec instead of Start-Job so
+        # enumeration neither spawns an extra PowerShell worker nor blocks on a
+        # synchronous Stop-Job teardown when WMI stalls under heavy host load.
+        try {
+            return @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'MSACCESS.EXE'" -OperationTimeoutSec $TimeoutSeconds -ErrorAction Stop |
+                Select-Object ProcessId, CreationDate, CommandLine)
+        } catch {
+            Write-Debug "WMI timeout or failure enumerating MSACCESS (${TimeoutSeconds}s): $_"
+            return @()
+        }
     }
 
-    # Run the WMI query inside a background job so a hung WMI provider (e.g. a zombie Access
-    # process stuck on an unreachable UNC share) cannot block the caller indefinitely.
+    # Custom -WmiScriptBlock seam (used by offline Pester hang-guard tests):
+    # execute inside a background job bounded by Wait-Job.
     $job = Start-Job -ScriptBlock $WmiScriptBlock
     $procs = @()
     if (Wait-Job $job -Timeout $TimeoutSeconds) {
