@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.7.3] - 2026-12-07
+
+### Changes
+
+- fix(e2e): wire MCP progress heartbeats and align harness deadlines
+
+
+
 ## [v4.7.2] - 2026-12-07
 
 ### Changes
