@@ -597,7 +597,7 @@ export const VBA_SYNC_TOOL_SCHEMAS: Record<VbaSyncToolName, JsonObjectSchema> = 
         type: "number",
         minimum: 1,
         description:
-          "Optional. Stop the sandbox Access and return VBA_TEST_STALLED with details.currentTest when no test finishes for this many milliseconds and no dialog is open. Omitted: no stall detection. Blocking dialogs are always reported (VBA_COMPILE_ERROR, VBA_RUNTIME_ERROR_DIALOG, VBA_MODAL_BLOCKED).",
+          "Optional. Stop the sandbox Access and return VBA_TEST_STALLED with details.currentTest when no test finishes for this many milliseconds and no dialog is open. Omitted: no stall detection. Blocking dialogs (compile error, runtime error, MsgBox or other modal) are always reported, with or without it.",
       },
       timeoutMs: SCHEMA_PROPS.timeoutMs,
     },

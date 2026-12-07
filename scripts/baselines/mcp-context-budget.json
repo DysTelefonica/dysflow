@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
   "runtime": {
-    "version": "4.6.0",
-    "commit": "750427a9fcc59d54967fa5bdc6f25c717795533e",
+    "version": "4.7.5",
+    "commit": "a8d885429e1891a8600b3bdda32be86dfea76a8e",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 72,
   "metrics": {
     "toolsList": {
-      "logicalBytes": 84696,
-      "wireBytes": 84731
+      "logicalBytes": 84743,
+      "wireBytes": 84778
     },
     "bootstrap": {
       "logicalBytes": 1102,
       "wireBytes": 3807
     },
     "getCapabilities": {
-      "logicalBytes": 62644,
-      "wireBytes": 63649
+      "logicalBytes": 62619,
+      "wireBytes": 63624
     },
     "getCapabilitiesCompact": {
       "logicalBytes": 49701,
       "wireBytes": 50536
     },
     "schemaFull": {
-      "logicalBytes": 834454,
-      "wireBytes": 842753
+      "logicalBytes": 835185,
+      "wireBytes": 843484
     },
     "schemaCompact": {
       "logicalBytes": 121255,
@@ -36,12 +36,12 @@
       "wireBytes": 12189
     },
     "describeTool": {
-      "logicalBytes": 752776,
-      "wireBytes": 2158107
+      "logicalBytes": 753875,
+      "wireBytes": 2160341
     },
     "describeToolSelected": {
-      "logicalBytes": 182282,
-      "wireBytes": 595113
+      "logicalBytes": 182650,
+      "wireBytes": 596241
     }
   },
   "contributors": {
@@ -49,52 +49,52 @@
       {
         "name": "verify_form_ui",
         "logicalBytes": 3378,
-        "share": 0.05774
+        "share": 0.057693
       },
       {
         "name": "generate_form_design_plan",
         "logicalBytes": 2952,
-        "share": 0.050458
+        "share": 0.050418
       },
       {
         "name": "copy_form_ui_pattern",
         "logicalBytes": 2192,
-        "share": 0.037468
+        "share": 0.037437
       },
       {
         "name": "sync_binary",
         "logicalBytes": 1971,
-        "share": 0.03369
+        "share": 0.033663
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 1879,
-        "share": 0.032117
+        "share": 0.032092
       },
       {
         "name": "import_modules",
         "logicalBytes": 1736,
-        "share": 0.029673
+        "share": 0.029649
       },
       {
         "name": "export_modules",
         "logicalBytes": 1461,
-        "share": 0.024973
+        "share": 0.024953
       },
       {
         "name": "query_execute",
         "logicalBytes": 1362,
-        "share": 0.02328
+        "share": 0.023262
       },
       {
         "name": "delete_module",
         "logicalBytes": 1359,
-        "share": 0.023229
+        "share": 0.023211
       },
       {
         "name": "form_align_controls",
         "logicalBytes": 1348,
-        "share": 0.023041
+        "share": 0.023023
       }
     ],
     "descriptions": [
@@ -205,104 +205,104 @@
       {
         "name": "import_modules",
         "logicalBytes": 26250,
-        "share": 0.034871
+        "share": 0.03482
       },
       {
         "name": "sync_binary",
         "logicalBytes": 26016,
-        "share": 0.03456
+        "share": 0.03451
       },
       {
         "name": "export_modules",
         "logicalBytes": 24152,
-        "share": 0.032084
+        "share": 0.032037
+      },
+      {
+        "name": "test_vba",
+        "logicalBytes": 18454,
+        "share": 0.024479
       },
       {
         "name": "lint_module",
         "logicalBytes": 18093,
-        "share": 0.024035
+        "share": 0.024
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 17960,
-        "share": 0.023858
+        "share": 0.023824
       },
       {
         "name": "export_all",
         "logicalBytes": 17943,
-        "share": 0.023836
-      },
-      {
-        "name": "test_vba",
-        "logicalBytes": 17355,
-        "share": 0.023055
+        "share": 0.023801
       },
       {
         "name": "verify_code",
         "logicalBytes": 17066,
-        "share": 0.022671
+        "share": 0.022638
       },
       {
         "name": "import_all",
         "logicalBytes": 15905,
-        "share": 0.021128
+        "share": 0.021098
       },
       {
         "name": "form_distribute_controls",
         "logicalBytes": 15462,
-        "share": 0.02054
+        "share": 0.02051
       }
     ],
     "schemaFull": [
       {
         "name": "sync_binary",
         "logicalBytes": 19033,
-        "share": 0.022813
+        "share": 0.022793
       },
       {
         "name": "import_modules",
         "logicalBytes": 18745,
-        "share": 0.022467
+        "share": 0.022448
       },
       {
         "name": "export_modules",
         "logicalBytes": 17490,
-        "share": 0.020963
+        "share": 0.020945
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 14073,
-        "share": 0.016868
+        "share": 0.016853
+      },
+      {
+        "name": "test_vba",
+        "logicalBytes": 13711,
+        "share": 0.016419
       },
       {
         "name": "form_set_property",
         "logicalBytes": 13395,
-        "share": 0.016055
+        "share": 0.016041
       },
       {
         "name": "lint_module",
         "logicalBytes": 13165,
-        "share": 0.015779
+        "share": 0.015766
       },
       {
         "name": "export_all",
         "logicalBytes": 13137,
-        "share": 0.015746
+        "share": 0.015732
       },
       {
         "name": "form_duplicate_control",
         "logicalBytes": 13061,
-        "share": 0.015655
-      },
-      {
-        "name": "test_vba",
-        "logicalBytes": 12980,
-        "share": 0.015558
+        "share": 0.015641
       },
       {
         "name": "relink_directory",
         "logicalBytes": 12977,
-        "share": 0.015554
+        "share": 0.01554
       }
     ],
     "schemaCompact": [
@@ -419,8 +419,8 @@
   },
   "baseline": {
     "generatedFrom": {
-      "version": "4.6.0",
-      "commit": "750427a9fcc59d54967fa5bdc6f25c717795533e",
+      "version": "4.7.5",
+      "commit": "a8d885429e1891a8600b3bdda32be86dfea76a8e",
       "runtimePath": "dist/cli/index.js"
     }
   }
