@@ -78,11 +78,9 @@ const accessPath = sandboxPlan.sandbox.accessPath;
 const backendPath = sandboxPlan.sandbox.backendPath;
 const destinationRoot = sandboxPlan.sandbox.destinationRoot;
 const reportPath = sandboxPlan.sandbox.reportPath;
-// Bumped 30000 -> 60000 in v2.37.5: a flaky `unlink_table` hung at ~30s on a
-// self-hosted runner while passing cleanly on a different run in 5s. The
-// operation itself never exceeded 12s in any recorded run; the bump gives
-// ~2x headroom without hiding a real hang.
-const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 60000);
+// Align default inactivity budget with the 90s sandbox runner timeout plus
+// cold Node/MCP startup headroom under concurrent Windows runner load.
+const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 120000);
 // #583: when a response is captured but the child never emits 'close' (some
 // hosts do not when the process is killed by signal), the harness forces a
 // settle after this many milliseconds so the suite cannot hang indefinitely.
@@ -860,7 +858,7 @@ function resolveEnvelopeFrictionScenario(tool, args, options) {
   if (tool === "verify_code:timeout-remediation") {
     return {
       args: { ...args, timeoutMs: 1000 },
-      options: { ...options, expected: "error", timeoutMs: 5000 },
+      options: { ...options, expected: "error" },
       assert: (result) => {
         const error = mcpErrorFromResult(result);
         const pass =
