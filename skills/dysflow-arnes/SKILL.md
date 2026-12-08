@@ -1,13 +1,13 @@
 ---
 name: dysflow-arnes
-description: "Trigger: MUST-LOAD for any AI agent touching dysflow artifacts (.dysflow/*, *.accdb, *.bas, *.cls, *.form.txt, tests/*.json). Load dysflow-usage FIRST for names, flags and error codes, then this harness: the rules that always apply."
+description: "Trigger: MUST-LOAD for any AI agent touching dysflow artifacts (.dysflow/*, *.accdb, *.bas, *.cls, *.form.txt, tests/*.json): 100% unattended compile_binary + test_vba modal-watcher workflow (never ask the human to compile). Load dysflow-usage FIRST for names, flags and error codes, then this harness: the rules that always apply."
 license: Apache-2.0
 metadata:
   author: "Andrés Román"
   version: "2.1.0"
   status: active
   last_verified: "2026-12-08"
-  last_dysflow_version: "4.7.5"
+  last_dysflow_version: "4.8.0"
   requires: "dysflow MCP >= 4.4, dysflow-usage skill"
   managed_by: "dysflow install / dysflow upgrade (shipped with the runtime)"
   scope:

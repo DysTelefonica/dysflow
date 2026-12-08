@@ -101,7 +101,7 @@ Failing tests (RED) that `vba-symbol-rename` MUST satisfy before production. Eac
 
 **Expected**:
 - Hard-fail `reason_code: "BINARY_NOT_COMPILED"`
-- Output incluye `suggestion: "run COMPILE_VBA_REMOVED_v1.19.0 before apply"`
+- Output incluye `suggestion: "run compile_binary (apply:false then apply:true) and fix VBA_COMPILE_ERROR before apply"`
 - NINGÚN cambio aplicado
 
 **Pass criteria**: skill NO aplica rename si el binario no compila (evita dejar el .accdb en estado roto).

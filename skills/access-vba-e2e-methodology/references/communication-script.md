@@ -21,4 +21,4 @@ From observing the forms-thin-refactor session (which had timing errors). Keep m
 
 ## Silence handling
 
-If the user is silent for more than 5 minutes after a prompt, send ONE reminder. Do not send multiple. Do not assume the user is offline — they may be compiling.
+If the user is silent for more than 5 minutes after a prompt requiring their decision, send ONE reminder. Do not send multiple.

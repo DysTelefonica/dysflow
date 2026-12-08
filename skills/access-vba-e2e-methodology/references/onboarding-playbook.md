@@ -17,7 +17,7 @@ Skipping this onboarding costs a session. The forms-thin-refactor session lost i
 
 ## Pre-flight before any epic — A, B, C (each is one PowerShell pipeline)
 
-**A. Binario health check.** Import a trivial known-good helper (or run `dysflow.verify_code` on a module last imported in a known-good commit). If the user reports "no compila" and you skipped this, you do not know whether the breakage is yours or pre-existing.
+**A. Binario health check.** Run `compile_binary` (`apply:false`) and `verify_code` (`diagnostic:true`) before editing anything. If `VBA_COMPILE_ERROR` appears later and you skipped this, you do not know whether the breakage is yours or pre-existing.
 
 **B. Project smoke test.** Run `dysflow.test_vba` on 1-2 atoms that existed before your session and are unrelated to your change. Pass → the project is healthy. Fail → pre-existing bug to fix (or document) before you start. Skipping this cost the forms-thin-refactor session 2 round-trips where the agent blamed its own work for pre-existing failures.
 

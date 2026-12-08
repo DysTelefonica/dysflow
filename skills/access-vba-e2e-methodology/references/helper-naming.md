@@ -40,12 +40,12 @@ Bad names from real sessions (do not repeat):
 
 ## Compile-error protocol — IN ORDER, no skipping
 
-When the user reports a compile error:
+When `compile_binary` or `test_vba` returns `VBA_COMPILE_ERROR` (or a compile error is observed):
 
-1. **Stop all other work.** No next import, no new `.bas`, no `test_vba`.
-2. **Ask the user for the exact error text**: (a) VBE dialog title (e.g. "Compile error: Ambiguous name detected"), (b) the ambiguous name, (c) the module locations VBA lists, (d) line number, (e) the signature VBA shows. Do NOT reproduce or guess. A description like "no compila, X es ambiguo" is not actionable.
-3. **While waiting**: if `verify_code` is available, run it on the last imported module and the colliding module — this often reveals the duplicated names.
-4. **Once you have the error**: identify which two+ modules export the same name. Confirm with `Select-String` over `src/`.
+1. **Stop all other work.** No next import, no new `.bas`, no new `test_vba` until resolved.
+2. **Read the structured diagnostic**: inspect `error.details.firstError.module` / `line` and `error.details.dialog` captured by the modal watcher (VBE dialog title, ambiguous name, module location). Do NOT guess.
+3. **Cross-check source vs binary**: run `verify_code` (`diagnostic:true`) on the last imported module and the colliding module — this often reveals duplicated names.
+4. **Identify colliding exports**: identify which two+ modules export the same name. Confirm with `Select-String` over `src/`.
 5. **Resolve**: rename your helper's export with a per-module prefix. If the collision is in legacy code (`Funciones Generales.bas`), do NOT touch the legacy — rename your export.
-6. **Apply the fix** in the `.bas` on disk, re-import the single changed module, ask the user to compile, confirm.
+6. **Apply the fix** in the `.bas` on disk, re-import the single changed module, and rerun `compile_binary` (`apply:false` then `apply:true`) and `test_vba` unattended.
 7. **Document the collision in the commit message** so it does not recur in this project.

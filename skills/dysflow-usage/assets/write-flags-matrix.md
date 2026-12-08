@@ -1,6 +1,6 @@
 # Dysflow MCP Write-Flag Matrix
 
-> **Source of truth**: candidate-runtime `bootstrap`, full capabilities, schema index/full, and selective `describe_tool` captures verified for the v4.7.5 release on 2026-12-07. The runtime is authoritative; this file is the human-readable mirror.
+> **Source of truth**: candidate-runtime `bootstrap`, full capabilities, schema index/full, and selective `describe_tool` captures verified for the v4.8.0 release on 2026-12-08. The runtime is authoritative; this file is the human-readable mirror.
 >
 > **Companion to** `dysflow-usage/SKILL.md` §2 Hard Rules (HR-2), §3 Decision Gates (resolve `apply:true` vs `apply:false`), §6 Anti-patterns.
 >
@@ -98,7 +98,7 @@
 | `relink_directory` | `plan` | `[]` | `destructive-write` | Re-link a directory. |
 | `cleanup_access_operation` | `noop` | `[]` | `conditional-write` | `preferred` tool. Retire one Dysflow-owned operation through ownership-safe cleanup. `force:true` requires explicit human confirmation regardless of mode. |
 | `query_execute` | `plan` | `[]` | `read-write` | `preferred` tool. **`mode:"read"|"write"` is REQUIRED** — `apply:true` alone never picks a write path (HR-3 of `dysflow-usage`). |
-| `run_vba` | `plan` | `[]` | `critical-write` | Invoke a public VBA procedure. Plan/apply must agree on `procedureName`. If apply fails with `PROCEDURE_NOT_FOUND` / `PROCEDURE_NOT_CALLABLE`, force a manual VBE recompile (HR-1 of `dysflow-arnes`). Unlike `test_vba`, `run_vba` opens the real binary. |
+| `run_vba` | `plan` | `[]` | `critical-write` | Invoke a public VBA procedure. Plan/apply must agree on `procedureName`. If apply fails with `PROCEDURE_NOT_FOUND` / `PROCEDURE_NOT_CALLABLE`, run `compile_binary` (`apply:false` then `apply:true`) once (HR-1 of `dysflow-arnes`). Unlike `test_vba`, `run_vba` opens the real binary. |
 
 ### Project bootstrap & lifecycle
 
@@ -144,7 +144,7 @@ Decision rule per `dysflow-usage` §3 Decision Gates:
 The per-call write-gate is AUTHORITATIVE and is never bypassed, independent of mode:
 
 - `writesProject.allowWrites === false` -> stop, regardless of mode (see `MCP_WRITES_DISABLED` / `CAPABILITIES_DISALLOW_WRITE`).
-- `humanCompilePending === true` is NOT a gate: it adds `humanCompileReminder` to results and refuses nothing. Ask the human to compile once before a GREEN run (HR-1 of `dysflow-arnes`).
+- `humanCompilePending === true` is NOT a gate: it adds `humanCompileReminder` to results and refuses nothing. Compile unattended with `compile_binary` (`apply:false` then `apply:true`) before a GREEN run; never ask the human to compile in Access (HR-1 of `dysflow-arnes`).
 - `cleanup_access_operation({force:true})` -> require explicit human confirmation.
 - `access_force_cleanup_orphaned({pid:positive})` -> require `implements_check:"orphans_msaccess"` + `confirmedRequiresConfirmation:true`. No `allowWrites` needed (#1862); the ownership guards still decide.
 

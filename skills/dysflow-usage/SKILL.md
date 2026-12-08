@@ -1,13 +1,13 @@
 ---
 name: dysflow-usage
-description: "Trigger: MUST-LOAD consult before any dysflow MCP call, error reading or flag choice when the cwd contains .dysflow/project.json, *.accdb, *.bas, *.cls, *.form.txt or tests/*.json. Tool names, flags, error codes, context rules and response shapes for dysflow 4.4.x. Rules live in dysflow-arnes."
+description: "Trigger: MUST-LOAD consult before any dysflow MCP call, unattended compile_binary / test_vba run (never ask the human to compile), error reading or flag choice when the cwd contains .dysflow/project.json, *.accdb, *.bas, *.cls, *.form.txt or tests/*.json. Tool names, flags, error codes, context rules and response shapes for dysflow >= 4.8. Rules live in dysflow-arnes."
 license: Apache-2.0
 metadata:
   author: "Andrés Román"
   version: "3.1.0"
   status: active
   last_verified: "2026-12-08"
-  last_dysflow_version: "4.7.5"
+  last_dysflow_version: "4.8.0"
   requires: "dysflow MCP >= 4.4"
   managed_by: "`dysflow install` / `dysflow update` ship this skill with the runtime; this user-owned mirror is the read-side surface and stays here for offline reference."
   scope:

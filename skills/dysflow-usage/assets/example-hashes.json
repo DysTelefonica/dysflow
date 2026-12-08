@@ -141,7 +141,7 @@
   },
   "lint_module": {
     "path": "assets/examples/lint-module.md",
-    "sha256": "283fe36d074b59f243d9e17c330f7ef14cf04970c0726bc5ad160125f8729437",
+    "sha256": "182c8177a10a8fc55b4164875bfc74cc25a7bf2b9a20cd455b575a75794ce732",
     "needs_human_content": false
   },
   "list_objects": {
@@ -201,7 +201,7 @@
   },
   "run_vba": {
     "path": "assets/examples/run-vba.md",
-    "sha256": "eaf9cb099e11c344a1ed98e4271d17e114b8e18f92016daef721be30d15343de",
+    "sha256": "721362a3dd34b1a384523552389cb54d63e0ac0f9ae546f39933364b164d7711",
     "needs_human_content": false
   },
   "schema": {
@@ -231,7 +231,7 @@
   },
   "test_vba": {
     "path": "assets/examples/test-vba.md",
-    "sha256": "aed0433188970e86f918b40767b014161122da9eb97204d5902458404769d347",
+    "sha256": "a071cd9aaa0bae21cc9fe44fe62dac1c9345d8b656284931a6b512bbd5f1a349",
     "needs_human_content": false
   },
   "validate_manifest": {

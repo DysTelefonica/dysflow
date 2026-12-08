@@ -62,7 +62,7 @@ Load before writing or reviewing `.bas`, `.cls`, form code-behind, DAO access, A
 5. Keep UI orchestration, domain logic, and persistence in their respective boundaries.
 6. Audit VBA parser hazards: non-short-circuit boolean expressions, declaration order, continuation syntax, and identifier validity.
 7. Separate behavior changes in `.cls` from UI/layout changes in `.form.txt`.
-8. Delegate source/binary synchronization and human compilation gates to companion skills/runtime.
+8. Delegate source/binary synchronization and unattended binary compilation (`compile_binary`) to companion skills/runtime.
 9. Return every Output Contract key, including empty arrays and null values.
 
 ## §5 Output Contract
