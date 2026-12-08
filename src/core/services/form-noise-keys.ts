@@ -27,6 +27,11 @@
  *   control and regenerates when it recreates one (#2019). A GUID delta never
  *   changes runtime behavior; an added, removed or edited control still differs
  *   through its own Name/property lines, so only a GUID-only delta folds.
+ * - `Right`, `Bottom` — Design-View MDI editor window placement bounds on the
+ *   root `Begin Form` / `Begin Report` block. Access recalculates them from the
+ *   host machine's MDI workspace rectangle during `LoadFromText` / `SaveAsText`;
+ *   runtime form and control geometry lives on `Width`, section `Height`, and
+ *   control `Left`/`Top`/`Width`/`Height`.
  *
  * Anything not in this list is preserved by the diff (bias-to-functional).
  *
@@ -63,4 +68,6 @@ export const FORM_NOISE_KEYS: ReadonlySet<string> = new Set([
   "NoSaveCTIWhenDisabled",
   "NameMap",
   "GUID",
+  "Right",
+  "Bottom",
 ]);

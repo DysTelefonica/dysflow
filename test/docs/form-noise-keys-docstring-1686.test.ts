@@ -89,6 +89,14 @@ describe("stripFormSerializationNoise docstring contract (#1686)", () => {
     expect(FORM_NOISE_KEYS.has("GUID")).toBe(true);
     expect(source).toMatch(/- `GUID` —[\s\S]*#2019/);
   });
+
+  it("documents why Right and Bottom MDI window bounds joined the noise floor", async () => {
+    const source = await readFile(`src/core/services/${SHARED_SET_MODULE}.ts`, "utf8");
+
+    expect(FORM_NOISE_KEYS.has("Right")).toBe(true);
+    expect(FORM_NOISE_KEYS.has("Bottom")).toBe(true);
+    expect(source).toMatch(/- `Right`, `Bottom` —[\s\S]*LoadFromText/);
+  });
 });
 
 describe("stripFormSerializationNoise runtime behavior (#1686)", () => {
