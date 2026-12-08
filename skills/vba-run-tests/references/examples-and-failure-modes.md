@@ -23,7 +23,7 @@
 
 ## Failure modes
 
-- Binario sin compilar → `BINARY_NOT_COMPILED` tipado (detectado en pre-flight).
+- Error de compilación en el sandbox o en `compile_binary` → `VBA_COMPILE_ERROR` tipado con `error.details.firstError.module` y `error.details.dialog` capturados por el modal watcher.
 - Test que tira excepción no capturada → `status: errored` con `payload.error` (distinto de `failed`).
 - Zombie pre-existente ajeno al run → warning aparte, no cuenta en `zombie_msaccess`.
 - Subset corrido en los últimos N minutos sin cambios de source → warning de cache-hit (no fail).

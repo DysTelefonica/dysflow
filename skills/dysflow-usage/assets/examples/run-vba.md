@@ -125,6 +125,6 @@ recompile loop; a runtime older than that release still does.
 
 ## Cross-reference
 
-- Anti-patterns: `assets/anti-patterns.md#2-critical-dont-call-compile_vba` (compile_vba is removed; no compile path on the agent side), `assets/anti-patterns.md#16-critical-dont-reuse-a-compiled-binary-that-had-import_modules-since-the-last-compile` (compile gate)
+- Anti-patterns: `assets/anti-patterns.md#2-critical-dont-call-compile_vba` (compile_vba is removed; use `compile_binary` for verified copy-and-backup binary compilation), `assets/anti-patterns.md#16-critical-dont-reuse-a-compiled-binary-that-had-import_modules-since-the-last-compile` (compile gate)
 - Error codes: `references/error-codes.md#MCP_PROCEDURE_NOT_ALLOWED`, `references/error-codes.md#MCP_ALLOWLIST_NOT_CONFIGURED`, `references/error-codes.md#PROCEDURE_NOT_FOUND`, `references/error-codes.md#PROCEDURE_NOT_CALLABLE`, `references/error-codes.md#VBA_RUNTIME_ERROR`, `references/error-codes.md#VBA_MANAGER_TIMEOUT`, `references/error-codes.md#VBA_MANAGER_FAILED`
 - Skill § Self-check: `SKILL.md#self-check-before-any-dysflow-call` (item 8 — plan/apply agreement)

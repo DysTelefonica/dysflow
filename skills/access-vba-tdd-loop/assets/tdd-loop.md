@@ -4,8 +4,8 @@
 2. Register it in the atomic manifest; keep aggregators in the smoke manifest.
 3. Implement the minimum production behavior.
 4. Run the source and signature audit, then import only the changed modules.
-5. Ask the human to compile the exact `.accdb` and wait for confirmation.
-6. Confirm `humanCompilePending:false`, run `validate_manifest`, then run `test_vba`.
+5. Compile the binary unattended with `compile_binary` (`apply:false` then `apply:true`).
+6. Run `validate_manifest`, then run `test_vba` under the modal watcher.
 7. Read structured failures, correct production or the test contract, and repeat.
 8. Refactor only while the behavioral suite remains green.
 

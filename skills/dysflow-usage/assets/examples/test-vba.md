@@ -9,7 +9,7 @@ Execute the validated VBA test manifest on a temporary copy of the frontend.
 ## When to use
 
 - Run a RED test right after importing it, with no compile. It counts only when it fails on the expected assertion.
-- Run the GREEN test after the human has compiled the imported implementation once (HR-1 of `dysflow-arnes`). `humanCompilePending` only adds a `humanCompileReminder`; it never refuses this call.
+- Run the GREEN test unattended after compiling the imported implementation with `compile_binary` (`apply:false` then `apply:true`) (HR-1 of `dysflow-arnes`). `humanCompilePending` only adds a `humanCompileReminder`; it never refuses this call.
 
 ## Sandbox copy
 

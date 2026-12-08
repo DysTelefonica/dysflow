@@ -84,7 +84,7 @@ qdf.Close
 |---|---|---|
 | `extracted_queries` | array<string> | QueryDef names created or updated (one per extracted inline SQL) |
 | `refactor_summary` | object | Per-file counts of inline SQL statements replaced, grouped by `.cls`/`.bas` module |
-| `warnings` | array<string> | Memo-field risks, manual compile reminders, and ambiguous call sites skipped |
+| `warnings` | array<string> | Memo-field risks, compile diagnostics, and ambiguous call sites skipped |
 
 ## Anti-patterns
 

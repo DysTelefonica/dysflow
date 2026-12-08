@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.0] - 2026-12-08
+
+### Changes
+
+- feat(mcp): add safe copy-and-backup `compile_binary` MCP tool and `Compile-Binary` runner action (#2053)
+- feat(test_vba): add modal dialog watchdog, stall detection, and `stallTimeoutMs` for unattended runs (#2051)
+- docs(arnes,usage): adopt 100% unattended `compile_binary` and `test_vba` workflow across skills, triggers, and runtime guidance
+
 ## [v4.7.5] - 2026-12-07
 
 ### Changes

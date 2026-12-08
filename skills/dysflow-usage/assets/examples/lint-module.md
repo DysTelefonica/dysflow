@@ -51,7 +51,7 @@ runs them:
 
 ## Anti-patterns for this call
 
-- Don't expect `lint_module` to compile the project. Compilation is the human's job; lint is a parser check, not a runtime check.
+- Don't expect `lint_module` to compile the project. Lint is a static parser check, not a runtime compile; use `compile_binary` (`apply:false` then `apply:true`) for verified copy-and-backup binary compilation.
 - Don't pass `moduleNames`; the canonical parameter is singular `module`.
 - Don't act on a `warnings[]` alone. Lint warnings are hints; only `errors[]` block downstream calls.
 

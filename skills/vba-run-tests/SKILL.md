@@ -23,9 +23,9 @@ Load before running a VBA test manifest or focused test subset through Dysflow. 
 - **HR-2** — Resolve the exact worktree, frontend binary, and sandbox target before execution.
 - **HR-3** — Validate the manifest before every manifest-driven `test_vba` call.
 - **HR-4** — Block execution when manifest validation fails.
-- **HR-5** — Check `humanCompilePending` before `test_vba` and require `false`.
-- **HR-6** — Stop and request human compilation when `humanCompilePending` is `true`.
-- **HR-7** — Re-check `humanCompilePending` after human confirmation and before test execution.
+- **HR-5** — Treat `humanCompilePending` as an informational save-only persistence indicator only; never block `test_vba` on it.
+- **HR-6** — Run RED `test_vba` without calling `compile_binary` first; for GREEN runs after importing production code, compile unattended with `compile_binary` (`apply:false` then `apply:true`) and never ask the human to compile in Access.
+- **HR-7** — When `compile_binary` or `test_vba` returns `VBA_COMPILE_ERROR`, fix the reported module in `src/`, re-import, and retry unattended.
 - **HR-8** — Read authorization explicitly with `get_capabilities({view:"compact", include:["allowedProcedures"]})` before execution.
 - **HR-9** — Treat a missing or empty `allowedProcedures` list as unrestricted and only a non-empty list as restrictive.
 - **HR-10** — Record an out-of-list procedure as blocked; never auto-add it, because a human or configuration owner decides authorization.
@@ -69,7 +69,7 @@ Load before running a VBA test manifest or focused test subset through Dysflow. 
 | `manifest_path` | `string \| null` | Validated manifest, or null for a supported inline subset. |
 | `manifest_valid` | `boolean` | Manifest validation result. |
 | `manifest_errors` | `object[]` | Typed validation errors; empty when none. |
-| `human_compile_pending` | `boolean` | Last observed compilation gate. |
+| `human_compile_pending` | `boolean` | Informational save-only persistence indicator observed before the run. |
 | `authorization_blockers` | `string[]` | Unauthorized procedures or configuration blockers. |
 | `tests_run` | `object[]` | Per-test structured results; empty when none ran. |
 | `summary` | `object` | Aggregate counts and duration; present even when blocked. |
@@ -84,6 +84,6 @@ Load before running a VBA test manifest or focused test subset through Dysflow. 
 | Symptom | Fix |
 |---|---|
 | `test_vba` runs before manifest validation | Validate first and stop on typed errors. |
-| Test execution starts while human compilation is pending | Stop, obtain human confirmation, and re-check the gate. |
+| Stopping test execution to ask the human to compile in Access | Run `compile_binary` (`apply:false` then `apply:true`) and `test_vba` unattended; fix any `VBA_COMPILE_ERROR` in `src/` and retry automatically. |
 | An unauthorized procedure causes an automatic allowlist edit | Report the blocker and require an explicit configuration decision. |
 | All Access processes are terminated to clear one lock | Use operation ownership evidence and clean only Dysflow-owned operations. |

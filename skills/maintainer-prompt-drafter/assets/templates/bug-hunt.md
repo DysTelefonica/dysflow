@@ -23,7 +23,7 @@ Ejemplo (round 3, dysflow):
 `get_*` tools, `*_tools`, `lint_*`, TDD gates, capabilities flags, etc.>
 
 Importante: incluir el **comportamiento intencional** que NO se debe cambiar. Ejemplo:
-> NO reintroducir la tool `compile_vba` (su eliminación es intencional, parte de la regla cross-project "human compiles").
+> NO reintroducir la tool `compile_vba` in-place (su eliminación es intencional; la compilación desatendida usa `compile_binary` sobre copia temporal verificada + backup previo).
 
 ## Lo que falta en este round
 

@@ -23,6 +23,6 @@ End Function
 
 The production service receives `ICustomerRepository`, not a concrete DAO repository.
 Before adopting the pattern, import one interface, one real implementation, and one fake;
-compile in Access and run one atom. If the project's import path cannot preserve interface
+compile unattended with `compile_binary` (`apply:false` then `apply:true`) and run one atom with `test_vba`. If the project's import path cannot preserve interface
 classes, use an `Object` seam and record the limitation. Never use a fake merely to avoid
 building a legal fixture for a persistence test.

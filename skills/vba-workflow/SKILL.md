@@ -126,9 +126,7 @@ Antes de modificar:
   binario <-> source debe ser 0. Si drift > 0, hay cambios sin
   documentar; revise y vuelva a exportar / importar antes de
   continuar.
-- **Gate humano de compilacion.** Si Access reporta errores de
-  compilacion (panel VBEditor o `dysflow.verify_code`), el codigo
-  todavia no corre. No avance a tests hasta resolver.
+- **Gate desatendido de compilacion.** Tras `import_modules`, compile el binario con `compile_binary` (`apply:false` → `apply:true`). Si `compile_binary` o `test_vba` reporta `VBA_COMPILE_ERROR`, corrija el modulo en `src/`, reimporte y repita sin pedir compilacion manual al humano.
 - **Antes de invocar una funcion o metodo del codigo ajeno**,
   confirme la firma con codegraph. No invoque por intuicion;
   cargue el SKILL de la concern con la firma canonica.
