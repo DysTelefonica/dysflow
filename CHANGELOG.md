@@ -1,5 +1,20 @@
 # Changelog
 
+## [v4.7.6] - 2026-12-08
+
+### Changes
+
+- docs(arnes,usage): adopt unattended compile_binary and test_vba workflow
+- fix(mcp): classify compile_binary in tests phase and inject preflight fake (#2053)
+- feat(mcp): expose opt-in plan-first compile_binary MCP tool (#2053)
+- feat(vba-sync): add safe copy-and-swap binary compilation runner action (#2053)
+- docs(test_vba): document stallTimeoutMs and the watchdog codes in the example (#2051)
+- feat(test_vba): surface modal watchdog codes and add stallTimeoutMs (#2051)
+- feat(test_vba): stop the run at a blocking dialog or stall and emit a typed failure (#2051)
+- feat(test_vba): add modal watcher that classifies blocking dialogs on the owned Access PID (#2051)
+
+
+
 ## [v4.7.5] - 2026-12-07
 
 ### Changes
