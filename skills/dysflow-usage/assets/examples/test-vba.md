@@ -39,6 +39,7 @@ The runner copies the `.accdb` to `%TEMP%\dysflow-test-sandbox-<guid>\` and open
     - `implements_check`
     - `confirmedRequiresConfirmation`
     - `detach`
+    - `stallTimeoutMs`
     - `timeoutMs`
     - `cwd`
     - `projectChoiceReason`
@@ -53,6 +54,7 @@ The runner copies the `.accdb` to `%TEMP%\dysflow-test-sandbox-<guid>\` and open
 - `filter` — one parameter, two shapes (#1442, #1833). A string (`"smoke"` or `"smoke|regression"`) matches name, procedure or tags by case-insensitive substring; an object `{ "tag": "issue-82" }` matches tags only. The live schema advertises both as `anyOf`, and `describe_tool` reports `type: "union"`.
 - `timeoutMs`
 - `detach` — with `apply:true`, start the run in its own process and return `{ operationId, testsPlanned, status: "running" }` at once (#1993). Read it with `get_test_run`. Without `apply:true` it stays a plan with `willDetach: true`.
+- `stallTimeoutMs` — stop the sandbox Access and return `VBA_TEST_STALLED` when no test finishes for this many milliseconds and no dialog is open (#2051). Omitted: no stall detection. Blocking dialogs are reported without it.
 
 ## Call shape
 
@@ -105,6 +107,9 @@ On failure, `env.error.code` is one of the codes below; `error.remediation` and 
 | `MCP_INPUT_INVALID` | Input does not satisfy the tool's schema. | see `references/error-codes.md` |
 | `TEST_RUN_ALREADY_ACTIVE` | A detached run already drives this database. | see `references/error-codes.md` |
 | `TEST_RUN_SPAWN_FAILED` | The detached runner did not start; nothing ran. | see `references/error-codes.md` |
+| `VBA_RUNTIME_ERROR_DIALOG` | An unhandled runtime error opened the Debug/End dialog; End was pressed (#2051). | see `references/error-codes.md` |
+| `VBA_MODAL_BLOCKED` | A MsgBox or other modal blocked a test; the sandbox Access was stopped (#2051). | see `references/error-codes.md` |
+| `VBA_TEST_STALLED` | No test finished within `stallTimeoutMs` (#2051). | see `references/error-codes.md` |
 
 
 ## Cross-reference

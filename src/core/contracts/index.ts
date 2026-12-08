@@ -499,6 +499,14 @@ const CANONICAL_ERROR_REMEDIATION: Readonly<Record<string, string>> = {
   // test; this is the only producer. No test ran, so the fix is in the source.
   VBA_COMPILE_ERROR:
     "No test was run: the VBA project does not compile. Fix the module named in details.firstError.module (when present), import it, have the human compile in Access (Debug > Compile), then rerun test_vba.",
+  // #2051 — test_vba's modal watcher found a dialog blocking the sandbox run, or no
+  // progress for stallTimeoutMs. details.dialog / details.currentTest name the cause.
+  VBA_RUNTIME_ERROR_DIALOG:
+    "An unhandled VBA runtime error opened a Debug/End dialog in details.currentTest; the watcher pressed End. Read details.dialog.text, add error handling or fix the cause, then rerun test_vba.",
+  VBA_MODAL_BLOCKED:
+    "A modal dialog (details.dialog) blocked details.currentTest and the sandbox Access was stopped. Remove the MsgBox/InputBox or modal form from the test path (or gate it behind test mode), then rerun test_vba.",
+  VBA_TEST_STALLED:
+    "details.currentTest made no progress for details.stallTimeoutMs ms with no dialog open, so the sandbox Access was stopped. Look for an endless loop, a lock wait or a slow query in that test, then rerun test_vba.",
   RUN_ARGUMENT_MARSHALING_FAILED:
     "Access.Application.Run refused an argument before the procedure ran. The message names the argsJson position (1-based) and, when known, the parameter and its declared passing mode. Check that argument's JSON value and type against the VBA signature. Recompiling does not apply.",
 };

@@ -238,6 +238,8 @@ const VBA_MANAGER_EXTRA_KEYS = new Set([
   // below to keep the JSON contract on the consumer side while the PS surface
   // stays unambiguous.
   "verbose",
+  // Issue #2051 — test_vba: stop a test that makes no progress for this long.
+  "stallTimeoutMs",
 ]);
 const TOOL_NOT_IMPLEMENTED_MESSAGE =
   "This tool is tracked for parity but is not implemented by this service yet.";
@@ -1833,6 +1835,13 @@ function failureFromStructuredRunnerResult(
     if (firstCompileError !== undefined) {
       extraDetails.firstError = firstCompileError;
     }
+    // Issue #2051 — the modal watcher's evidence for a blocked or stalled test.
+    if (isRecord(parsedOutput.error.details)) {
+      for (const key of MODAL_WATCHER_DETAIL_KEYS) {
+        const value = parsedOutput.error.details[key];
+        if (value !== undefined) extraDetails[key] = value;
+      }
+    }
     return createDysflowError(code, `${message}${suffix}`, { details: extraDetails });
   }
 
@@ -1850,6 +1859,8 @@ function failureFromStructuredRunnerResult(
     { details: outputDetails.details },
   );
 }
+
+const MODAL_WATCHER_DETAIL_KEYS = ["dialog", "currentTest", "action", "stallTimeoutMs"] as const;
 
 function compileErrorContextFromRunnerResult(
   parsedOutput: Record<string, unknown>,

@@ -592,6 +592,13 @@ export const VBA_SYNC_TOOL_SCHEMAS: Record<VbaSyncToolName, JsonObjectSchema> = 
         description:
           "With apply:true, start the run in its own process and return { operationId, testsPlanned, status:'running' } at once; read the result with get_test_run. Without apply it stays a plan.",
       },
+      // Issue #2051 — stall detection; blocking dialogs are detected without it.
+      stallTimeoutMs: {
+        type: "number",
+        minimum: 1,
+        description:
+          "Optional. Stop the sandbox Access and return VBA_TEST_STALLED with details.currentTest when no test finishes for this many milliseconds and no dialog is open. Omitted: no stall detection. Blocking dialogs (compile error, runtime error, MsgBox or other modal) are always reported, with or without it.",
+      },
       timeoutMs: SCHEMA_PROPS.timeoutMs,
     },
   },

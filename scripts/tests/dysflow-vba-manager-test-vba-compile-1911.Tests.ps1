@@ -17,6 +17,8 @@
 #>
 
 BeforeAll {
+    # #2051 - Invoke-RunTestsAction starts the modal watcher (a no-op under DYSFLOW_MOCK_COM).
+    . (Resolve-Path (Join-Path $PSScriptRoot ".." "lib" "dysflow-modal-watcher.ps1")).Path
     $script:PreviousMockCom = $env:DYSFLOW_MOCK_COM
     $env:DYSFLOW_MOCK_COM = '1'
 

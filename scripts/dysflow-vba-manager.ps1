@@ -60,6 +60,7 @@ Param(
     ,
     [Parameter()]
     [switch]$AllowStartupExecution
+    , [Parameter()][int]$StallTimeoutMs = 0 # Issue #2051 - Run-Tests stall timeout (0 = off)
     ,
     [Parameter()]
     [string]$OperationId = ""
@@ -287,6 +288,8 @@ $script:PendingDysflowResult = $null
 . (Join-Path $PSScriptRoot 'lib/dysflow-access-com.ps1')
 # Shared Application.Run argument marshaling, also used by the access runner (#1940).
 . (Join-Path $PSScriptRoot 'lib/dysflow-access-run.ps1')
+# Issue #2051 - modal watchdog for unattended test_vba runs.
+. (Join-Path $PSScriptRoot 'lib/dysflow-modal-watcher.ps1')
 
 # Pin a deterministic culture before any Access/DAO/COM work so SQL date
 # literals, decimal and list separators do not depend on the host's Windows
@@ -5312,7 +5315,9 @@ function Invoke-AccessProcedureBatch {
         $VbProject = $null,
         # Issue #1990 - invoked after each procedure with the results so far and
         # the plan, so the caller can publish per-test progress while the batch runs.
-        [scriptblock]$OnProcedureCompleted = $null
+        [scriptblock]$OnProcedureCompleted = $null,
+        # Issue #2051 - checked after each procedure; $true stops the batch.
+        [scriptblock]$StopWhen = $null
     )
     $list = [System.Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $Procedures.Count; $i++) {
@@ -5332,6 +5337,7 @@ function Invoke-AccessProcedureBatch {
         if ($null -ne $OnProcedureCompleted) {
             try { & $OnProcedureCompleted @($list) $Procedures } catch { Write-Debug "Diagnostics: $_" }
         }
+        if ($null -ne $StopWhen -and (& $StopWhen)) { break }
     }
     return , @($list)
 }
@@ -5988,6 +5994,7 @@ function Invoke-RunTestsAction {
         [Parameter(Mandatory = $true)][string]$AccessPath,
         [string]$Password = "",
         [switch]$AllowStartupExecution,
+        [int]$StallTimeoutMs = 0,
         [switch]$Json
     )
 
@@ -6014,6 +6021,7 @@ function Invoke-RunTestsAction {
     # released it. Only when Access never opened is the copy removed here.
     $sandboxPath = Get-TestSandboxPath -AccessPath $AccessPath
     $sandboxOwnedBySession = $false
+    $watcher = $null
     try {
         $Session.Value = Open-AccessDatabase -AccessPath $sandboxPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
         $Session.Value | Add-Member -NotePropertyName DatabasePath -NotePropertyValue $sandboxPath -Force
@@ -6030,17 +6038,31 @@ function Invoke-RunTestsAction {
         # test and after each one, so the caller sees the run advance.
         $procedureList = @($procedures)
         Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @() -Procedures $procedureList)
+        # Issue #2051 - a modal dialog on the owned Access PID (or no progress for
+        # StallTimeoutMs) becomes a typed failure instead of a hang until timeoutMs.
+        $watcher = Start-DysflowModalWatcher -AccessPid ([int]$Session.Value.ProcessId) -StallMs $StallTimeoutMs
         $publishProgress = {
             param($resultsSoFar, $plan)
+            if ($null -ne $watcher) { $watcher.Beat() }
             Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @($resultsSoFar) -Procedures @($plan))
         }
-        $batchResults = Invoke-AccessProcedureBatch -AccessApplication $Session.Value.AccessApplication -VbProject $Session.Value.VbProject -Procedures $procedureList -OnProcedureCompleted $publishProgress
+        $batchArgs = @{ AccessApplication = $Session.Value.AccessApplication; VbProject = $Session.Value.VbProject; Procedures = $procedureList; OnProcedureCompleted = $publishProgress }
+        if ($null -ne $watcher) { $batchArgs.StopWhen = { $null -ne $watcher.Detection } }
+        $batchResults = Invoke-AccessProcedureBatch @batchArgs
+        if ($null -ne $watcher -and $null -ne $watcher.Detection) {
+            $watcher.Release()
+            $failure = Resolve-DysflowModalFailure -Detection $watcher.Settle(10000) -AccessApplication $Session.Value.AccessApplication `
+                -CurrentTest ([string](@($batchResults) | Select-Object -Last 1).procedure) -StallMs $StallTimeoutMs
+            Write-DysflowResult -Result ([pscustomobject]$failure) -Depth 6
+            throw ($failure.error.code + ": " + $failure.error.message)
+        }
         if ($Json) {
             # The extra envelope layer needs one additional serialization depth
             # so nested per-test payloads retain the same fidelity as before.
             Write-DysflowResult -Result ([pscustomobject]@{ tests = @($batchResults) }) -Depth 7
         }
     } finally {
+        if ($null -ne $watcher) { $watcher.Dispose() }
         if (-not $sandboxOwnedBySession) { Remove-TestSandbox -SandboxPath $sandboxPath }
     }
 }
@@ -6312,7 +6334,7 @@ try {
         Invoke-RunProcedureAction -Session $session -ProcedureName $ProcedureName -ProcedureArgsJson $ProcedureArgsJson -Json:$Json
 
     } elseif ($Action -eq "Run-Tests") {
-        Invoke-RunTestsAction -Session ([ref]$session) -ProceduresJson $ProceduresJson -ProceduresJsonFile $ProceduresJsonFile -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution -Json:$Json
+        Invoke-RunTestsAction -Session ([ref]$session) -ProceduresJson $ProceduresJson -ProceduresJsonFile $ProceduresJsonFile -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution -StallTimeoutMs $StallTimeoutMs -Json:$Json
 
     # feat-759-no-compile (v1.19.0) — the `Compile` action dispatcher branch
     # was removed. The compile_vba MCP tool is gone, and the helper functions
