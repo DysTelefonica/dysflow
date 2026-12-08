@@ -5,7 +5,7 @@
 // fakes. The body's behavior is byte-for-byte identical to the in-suite
 // version; only the dependency surface becomes explicit.
 
-import { execSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { resolveMcpE2eToolName } from "./mcp-e2e-tool-aliases.mjs";
 import {
   classifyChildLiveness,
@@ -250,11 +250,18 @@ export async function record(ctx, { area, tool, args = {}, options = {} }) {
  */
 // #1899: the projection also carries Name and the creation time (Unix ms), so the same
 // snapshot tells a reused PID and a stale ParentProcessId link from the call's own processes.
-const DESCENDANT_PROBE_COMMAND =
-  "powershell -NoProfile -NonInteractive -Command " +
-  '"Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,' +
+const DESCENDANT_PROBE_SCRIPT =
+  "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name," +
   "@{n='CreationMs';e={if ($_.CreationDate) {([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}}}" +
-  ' | ConvertTo-Csv -NoTypeInformation"';
+  " | ConvertTo-Csv -NoTypeInformation";
+const DESCENDANT_PROBE_ARGS = [
+  "-NoProfile",
+  "-NonInteractive",
+  "-Command",
+  DESCENDANT_PROBE_SCRIPT,
+];
+export const DEFAULT_DESCENDANT_PROBE_TIMEOUT_MS = 30000;
+export const DEFAULT_DESCENDANT_PROBE_ATTEMPTS = 2;
 
 /**
  * How long one process-table snapshot may serve consecutive walks.
@@ -310,13 +317,43 @@ export function resetDescendantWalkDiagnostics() {
   processTableSnapshot = null;
 }
 
+/**
+ * Spawns PowerShell directly (without a cmd.exe shell wrapper) to read the live
+ * Win32_Process table, retrying once on a transient spawn ETIMEDOUT under heavy
+ * Access DCOM / runner load while failing immediately on non-timeout errors.
+ */
+export function runProcessTableProbe({
+  spawn = spawnSync,
+  command = "powershell.exe",
+  args = DESCENDANT_PROBE_ARGS,
+  timeoutMs = DEFAULT_DESCENDANT_PROBE_TIMEOUT_MS,
+  attempts = DEFAULT_DESCENDANT_PROBE_ATTEMPTS,
+} = {}) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const result = spawn(command, args, {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (result.error) {
+      lastError = result.error;
+      if (result.error.code === "ETIMEDOUT" && attempt < attempts) continue;
+      throw result.error;
+    }
+    if (result.status !== 0) {
+      const detail = String(result.stderr ?? "").trim() || `exit code ${String(result.status)}`;
+      throw new Error(`process-table probe failed (${command}): ${detail}`);
+    }
+    return String(result.stdout ?? "");
+  }
+  throw lastError ?? new Error("process-table probe exhausted retry attempts");
+}
+
 /** Default probe: returns the raw CSV process table, or throws. */
 function probeProcessTable() {
-  return execSync(DESCENDANT_PROBE_COMMAND, {
-    encoding: "utf8",
-    timeout: 15000,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  return runProcessTableProbe();
 }
 
 /** Splits one `ConvertTo-Csv` row, stripping the surrounding quotes. */

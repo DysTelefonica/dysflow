@@ -18,6 +18,7 @@ import {
   getDescendantWalkDiagnostics,
   isPidOrDescendantAlive,
   resetDescendantWalkDiagnostics,
+  runProcessTableProbe,
   walkDescendantsPids,
 } from "../../E2E_testing/_helpers/mcp-e2e-record.mjs";
 
@@ -123,6 +124,60 @@ describe("descendant walk probe (#1690)", () => {
     );
 
     expect(walkDescendantsPids(100, () => table)).toEqual([200]);
+  });
+
+  it("spawns powershell.exe directly and recovers from a single transient ETIMEDOUT", () => {
+    const calls: Array<{ command: string; options: Record<string, unknown> }> = [];
+    const table = ['"ProcessId","ParentProcessId"', '"200","100"'].join("\r\n");
+    const spawn = (command: string, _args: string[], options: Record<string, unknown>) => {
+      calls.push({ command, options });
+      if (calls.length === 1) {
+        const err = Object.assign(new Error("spawnSync powershell.exe ETIMEDOUT"), {
+          code: "ETIMEDOUT",
+        });
+        return { status: null, stdout: "", stderr: "", error: err };
+      }
+      return { status: 0, stdout: table, stderr: "", error: undefined };
+    };
+
+    expect(walkDescendantsPids(100, () => runProcessTableProbe({ spawn }))).toEqual([200]);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.command).toBe("powershell.exe");
+    expect(calls[0]?.options.windowsHide).toBe(true);
+    expect(getDescendantWalkDiagnostics()).toEqual({ available: true, reason: null });
+  });
+
+  it("marks descendant walk unavailable when ETIMEDOUT persists across all attempts", () => {
+    let calls = 0;
+    const spawn = () => {
+      calls += 1;
+      const err = Object.assign(new Error("spawnSync powershell.exe ETIMEDOUT"), {
+        code: "ETIMEDOUT",
+      });
+      return { status: null, stdout: "", stderr: "", error: err };
+    };
+
+    expect(walkDescendantsPids(100, () => runProcessTableProbe({ spawn, attempts: 2 }))).toEqual(
+      [],
+    );
+    expect(calls).toBe(2);
+    expect(getDescendantWalkDiagnostics().available).toBe(false);
+    expect(getDescendantWalkDiagnostics().reason).toContain("ETIMEDOUT");
+  });
+
+  it("does not retry non-timeout spawn or exit failures", () => {
+    let calls = 0;
+    const spawn = () => {
+      calls += 1;
+      return { status: 1, stdout: "", stderr: "Get-CimInstance failed", error: undefined };
+    };
+
+    expect(walkDescendantsPids(100, () => runProcessTableProbe({ spawn, attempts: 2 }))).toEqual(
+      [],
+    );
+    expect(calls).toBe(1);
+    expect(getDescendantWalkDiagnostics().available).toBe(false);
+    expect(getDescendantWalkDiagnostics().reason).toContain("Get-CimInstance failed");
   });
 });
 
