@@ -2007,7 +2007,9 @@ describe("FORM_NOISE_KEYS shared module (#B.1, #624, PR 2)", () => {
       "    End",
       "End",
     ].join("\n");
-    const bin = src.replace("Right =17745", "Right =21795").replace("Bottom =10380", "Bottom =12000");
+    const bin = src
+      .replace("Right =17745", "Right =21795")
+      .replace("Bottom =10380", "Bottom =12000");
 
     const result = classifyVbaPair({
       sourceText: src,

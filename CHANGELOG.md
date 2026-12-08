@@ -1,5 +1,12 @@
 # Changelog
 
+## [v4.8.1] - 2026-12-08
+
+### Changes
+
+- fix(vba-sync): fold Design-View MDI form/report window bounds `Right` and `Bottom` as `FORM_NOISE_KEYS` serialization noise
+- fix(e2e): spawn `powershell.exe` directly without `cmd.exe` and retry transient `ETIMEDOUT` in the descendant walk probe
+
 ## [v4.8.0] - 2026-12-08
 
 ### Changes
