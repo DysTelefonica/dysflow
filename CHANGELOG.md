@@ -1,5 +1,11 @@
 # Changelog
 
+## [v4.8.3] - 2026-12-08
+
+### Changes
+
+- fix(e2e): raise sandbox `project.json` default runner timeout to `180s` and outer MCP harness default timeout to `240s` so `apply:true` form LoadFromText gates tolerate shared self-hosted runner CPU contention
+
 ## [v4.8.2] - 2026-12-08
 
 ### Changes
