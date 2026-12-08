@@ -99,6 +99,7 @@ export const VBA_SYNC_TOOL_NAMES = [
   // (the dispatch consults resolveIsDryRun instead of collapsing to false).
   // vba-sync 44 -> 45, total 68 -> 69. Advertised 79 -> 80.
   "sync_binary",
+  "compile_binary",
   "vba_orphan_audit",
 ] as const;
 

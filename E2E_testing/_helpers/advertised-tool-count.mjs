@@ -78,8 +78,9 @@
  * #1321 worktree cache controls: 92 -> 94.
  * #1484 adds `bootstrap` as the minimal first-call read-only surface: 94 -> 95.
  * #1534 removes `vba_inline_execution` in v4: 95 -> 94.
- * #1993 adds `get_test_run` (read-only detached test_vba fetch): 94 -> 95. */
-export const EXPECTED_ADVERTISED_TOOL_COUNT = 95;
+ * #1993 adds `get_test_run` (read-only detached test_vba fetch): 94 -> 95.
+ * #2053 adds `compile_binary` (opt-in plan-first copy-and-backup compile): 95 -> 96. */
+export const EXPECTED_ADVERTISED_TOOL_COUNT = 96;
 
 /** @type {string} Human-readable label rendered in the e2e report's `expected` column. */
 export const EXPECTED_ADVERTISED_TOOL_COUNT_LABEL = `${EXPECTED_ADVERTISED_TOOL_COUNT} tools`;

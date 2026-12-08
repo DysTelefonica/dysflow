@@ -161,6 +161,7 @@ const OUTPUT_CONTRACT_GROUPS = {
     // the runner) but it composes the three primitives whose contract
     // is the runner DYSFLOW_RESULT surface.
     "sync_binary",
+    "compile_binary",
     // Issue #872 F1 + F2 — `form_set_properties` + `form_duplicate_control`
     // join the form mutation family. Same `mutateForm` single-write +
     // single-guarded-import + single-rollback seam as `form_set_property`

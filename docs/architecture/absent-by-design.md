@@ -10,7 +10,7 @@ This page exists so a reader — human or agent — does not invent them, reintr
 
 | Expected capability | Status in this repository |
 |---|---|
-| `compile_vba` MCP tool | Removed in v1.19.0 (`feat-759-no-compile`). Guard entries remain so a legacy `compile: true` fails loudly. |
+| `compile_vba` MCP tool and import-time `compile: true` | Removed in v1.19.0 (`feat-759-no-compile`). In-place compilation of the user's `.accdb` and coupled import-time compilation remain absent; opt-in copy-and-backup compilation lives in `compile_binary` (#2053). |
 | `vba_inline_execution` MCP tool | Removed in v4.0.0. Use the version-controlled [`_Temp_*.bas` workflow](../vba-execution.md) with `import_modules`, the human compile checkpoint, and `run_vba`. |
 | Top-level project-config `allowWrites` / `allowedProcedures` | Removed in v1.15.0. Config loading rejects them with `CONFIG_TOP_LEVEL_FIELDS_REMOVED`; see the [v4.0.3 migration note](../migrations/v4-0-3.md). |
 | A default-deny procedure gate on MCP | Removed as a default after v4.4.5. `run_vba` and stdio `test_vba` allow every procedure the write gate permits unless the project sets `capabilities.procedures.strictMode: true`. The refusal codes still exist and fire under that flag; the HTTP routes never had it removed. See [run_vba](../tools/run-vba.md). |
@@ -24,7 +24,7 @@ This page exists so a reader — human or agent — does not invent them, reintr
 
 | Need | Owner in this repo |
 |---|---|
-| Compilation | The human compiles in Access (Debug > Compile). `src/core/runtime/human-compile-state.ts` tracks the pending state. |
+| Compilation | `compile_binary` (#2053) compiles a disposable copy under the #2051 modal watcher, writes `<name>.pre-compile-<timestamp>.accdb`, and replaces the original only when `Application.IsCompiled` is true; `test_vba` compiles its sandbox copy (#1911). |
 | Interactive UI | `src/cli/tui/` renders a terminal dashboard through the `dysflow` command. It is terminal-only. |
 | Local HTTP surface | `src/adapters/http/server.ts` serves a JSON API bound to `127.0.0.1`, writes-disabled by default. |
 | Update path | The signed GitHub Release archive with SHA-256 verification on `stable`. `beta` is checksum-only and `main` is a gated, unverified source build. See [update trust model](../security/update-trust-model.md) and [installation channels](../installation-channels.md). |
@@ -33,7 +33,7 @@ This page exists so a reader — human or agent — does not invent them, reintr
 
 ## Invariants for Future Work
 
-- **The human compiles**: no code path may reintroduce an automated compile step. The runtime persists modules with save-only and blocks until the human confirms.
+- **Never compile in place**: imports persist with save-only, and compilation targets only a disposable copy (`test_vba` #1911; `compile_binary` #2053 with pre-compile backup and verified swap).
 - **Local-only HTTP**: the HTTP adapter binds to loopback and starts writes-disabled. It is a maintenance surface, not a hosted service.
 - **No implicit or fallback source build**: `stable` and `beta` install published release archives and never build from source. `main` builds from source only when the operator names the channel and sets `DYSFLOW_ALLOW_INSECURE_UPDATE=1`; it verifies nothing. What stays absent is an *ungated* source build, a *default* one, and any build reached by a failed download — each would bypass the trust model.
 - **PID-verified termination**: a process is reaped by verified PID, never by image name. Name-based termination kills the operator's own Access session.

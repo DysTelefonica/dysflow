@@ -362,8 +362,8 @@ Describe "Only test_vba compiles, and only through the sandbox guard (#1911)" {
         $offenders | Should -BeNullOrEmpty
     }
 
-    It "is called only by the Run-Tests action" {
-        @($script:SandboxCompileCallers) | Should -Be @('Invoke-RunTestsAction')
+    It "is called only by the Run-Tests and Compile-Binary actions (#1911, #2053)" {
+        @($script:SandboxCompileCallers | Sort-Object -Unique) | Should -Be @('Invoke-CompileBinaryAction', 'Invoke-RunTestsAction')
     }
 
     It "guards the target before it compiles" {

@@ -203,6 +203,12 @@ const MODULE_MAPPINGS: Record<string, DirectMapping> = {
     },
     (input) => ({ force: input.force === true ? true : undefined }),
   ),
+  compile_binary: mapping(
+    "Compile-Binary",
+    true,
+    () => [],
+    (input) => ({ readOnly: resolveIsDryRun(input) ? true : undefined }),
+  ),
 };
 
 import type { DysflowConfig } from "../../core/config/dysflow-config.js";
@@ -667,6 +673,7 @@ export class VbaModulesAdapter {
       toolName === "verify_code" ||
       toolName === "delete_module" ||
       toolName === "fix_encoding" ||
+      toolName === "compile_binary" ||
       toolName === "vba_orphan_audit"
     );
   }
@@ -682,6 +689,16 @@ export class VbaModulesAdapter {
     params: Record<string, unknown>,
   ): Promise<OperationResult<unknown>> {
     const result = await this.executeWithImportLint(toolName, params);
+    if (
+      toolName === "compile_binary" &&
+      result.ok &&
+      typeof result.data === "object" &&
+      result.data !== null &&
+      (result.data as Record<string, unknown>).compiled === true
+    ) {
+      const accessPath = await this.resolveAccessPathForRecording(params);
+      if (accessPath !== undefined) recordVerifyOk(accessPath);
+    }
     return this.invalidateVerifyBaseAfterWrite(toolName, params, result);
   }
 

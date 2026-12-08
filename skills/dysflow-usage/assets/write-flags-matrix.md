@@ -17,11 +17,11 @@
 | `commitFlag` | same as `canonicalCommitFlag` for the dispatch seam | The actual property the dispatch reads. Always pass `apply` explicitly. |
 | `_meta["dysflow/workflow"].status` | `"preferred"` / `"specialized"` / `"legacy"` | `preferred` tools are the recommended set; `specialized` are fine for niche cases; `legacy` (`query_sql`, `exec_sql`) prefer the `preferred` alternative. |
 
-## Per-write-class-tool matrix (43 tools)
+## Per-write-class-tool matrix (44 tools)
 
 > The dispatch reads `apply` (canonical) and accepts `diff` as a plan alias **only** on the two `export_*` tools. Every row below commits via `apply:true`.
 
-### export / source ⇄ binary (5 tools)
+### export / source ⇄ binary (6 tools)
 
 | Tool | Default behavior | Legacy aliases | Risk class | Notes |
 |---|---|---|---|---|
@@ -30,6 +30,7 @@
 | `import_modules` | `plan` | `[]` | `routine-dev-write` | List-shape `moduleNames:[...]` batches multiple modules in one call. NEVER pass `compile:true` (HR-1 of `dysflow-arnes`). |
 | `import_all` | `plan` | `[]` | `destructive-write` | Same as `import_modules` but full-project. NEVER pass `compile:true`. |
 | `delete_module` | `plan` | `[]` | `destructive-write` | Removes one VBA module from the binary after a plan confirms the destructive target. |
+| `compile_binary` | `plan` | `[]` | `routine-dev-write` | Plan-first (`service-plan`): `apply` omitted or `false` inspects a disposable copy and writes nothing. `apply:true` compiles a temp copy under the #2051 modal watcher, writes `<name>.pre-compile-<timestamp>.accdb`, and swaps only when `IsCompiled` is true (#2053). |
 
 ### sync orchestration (1 tool)
 
@@ -108,7 +109,7 @@
 | `clean_stale_markers` | `plan` | `[]` | `routine-dev-write` | Marker-file maintenance for the dispatch seam. |
 | `setup_project` | `plan` | `[]` | `conditional-write` | Bootstrap a missing per-worktree project config. Plan + apply form a 2-call sequence. `projectId` is REQUIRED and the trio `projectId` + `projectChoiceReason` + `recoveryToken` is the ambiguity-recovery contract. |
 
-> The 4 write-class tools listed here are the ones with `access` of `conditional-write` or `destructive-write` AND that participate in workflow orchestration. They are not exhaustive; see `get_capabilities.writeClassToolsPermitted` (43 in total) for the runtime-mandated list.
+> The 4 write-class tools listed here are the ones with `access` of `conditional-write` or `destructive-write` AND that participate in workflow orchestration. They are not exhaustive; see `get_capabilities.writeClassToolsPermitted` (44 in total) for the runtime-mandated list.
 
 ## Read-only tools (52 tools) — only listed for completeness
 

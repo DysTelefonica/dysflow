@@ -474,6 +474,13 @@ const BASE_MCP_TOOL_ROUTES: Record<GeneratedDispatchToolName, McpToolRouteBase> 
     writeIntent: "service-plan",
     risk: "routine-dev-write",
   },
+  compile_binary: {
+    kind: "vba-sync",
+    mutatesBinary: true,
+    mutatesFilesystem: true,
+    writeIntent: "service-plan",
+    risk: "routine-dev-write",
+  },
   vba_orphan_audit: {
     kind: "vba-sync",
     mutatesBinary: false,

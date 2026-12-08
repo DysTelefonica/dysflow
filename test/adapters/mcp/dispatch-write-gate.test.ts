@@ -70,6 +70,7 @@ describe("vba-sync filesystem write-gate derives from MCP_TOOL_ROUTES", () => {
     expect([...filesystemWriters].sort()).toEqual(
       [
         "catalog_add_control",
+        "compile_binary",
         "create_form_from_template",
         "form_add_control",
         "form_align_controls",
@@ -437,6 +438,7 @@ describe("vba-sync write-gate derives from MCP_TOOL_ROUTES.mutatesBinary", () =>
         // Issue #872 — form_set_properties + form_duplicate_control join the
         // same family (atomic batch property updates + control duplication;
         // same applyGuardedFormWrite seam).
+        "compile_binary",
         "delete_module",
         "fix_encoding",
         "import_all",

@@ -1,8 +1,8 @@
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute("PSAvoidUsingPlainTextForPassword", "", Justification = "Requerido por especificacion del proyecto.")]
+﻿[Diagnostics.CodeAnalysis.SuppressMessageAttribute("PSAvoidUsingPlainTextForPassword", "", Justification = "Requerido por especificacion del proyecto.")]
 [CmdletBinding()]
 Param(
 [Parameter(Mandatory = $true, Position = 0)]
-[ValidateSet("Export", "Import", "Delete", "Fix-Encoding", "Generate-ERD", "List-Objects", "List-VbaModules", "Exists", "Run-Procedure", "Run-Tests")]
+[ValidateSet("Export", "Import", "Delete", "Fix-Encoding", "Generate-ERD", "List-Objects", "List-VbaModules", "Exists", "Run-Procedure", "Run-Tests", "Compile-Binary")]
 [string]$Action,
 
     [Parameter()]
@@ -2405,11 +2405,16 @@ function Invoke-TestSandboxCompile {
     Param(
         [Parameter(Mandatory = $true)]$AccessApplication,
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$SandboxPath,
-        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$AccessPath
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$AccessPath,
+        [switch]$CheckOnly
     )
     $openProjectPath = ""
     try { $openProjectPath = [string]$AccessApplication.CurrentProject.FullName } catch { Write-Debug "Invoke-TestSandboxCompile: $_" }
     Assert-TestSandboxCompileTarget -SandboxPath $SandboxPath -AccessPath $AccessPath -OpenProjectPath $openProjectPath
+
+    if ($CheckOnly) {
+        return [pscustomobject]@{ ok = $true; currentlyCompiled = [bool]$AccessApplication.IsCompiled }
+    }
 
     $readComponent = {
         try { [string]$AccessApplication.VBE.SelectedVBComponent.Name } catch { $null }
@@ -2425,8 +2430,8 @@ function Invoke-TestSandboxCompile {
         }
     }
 
-    # A copy of a binary the human already compiled needs no compile.
-    if ([bool]$AccessApplication.IsCompiled) { return [pscustomobject]@{ ok = $true } }
+    # A copy of a binary that is already compiled needs no compile.
+    if ([bool]$AccessApplication.IsCompiled) { return [pscustomobject]@{ ok = $true; verified = $true } }
 
     # acCmdCompileAndSaveAllModules = 126. It returns normally even when a module fails to
     # compile, so Application.IsCompiled is the authoritative signal (#543). Access can leave
@@ -2438,7 +2443,7 @@ function Invoke-TestSandboxCompile {
         } catch {
             return & $failure ([string]$_.Exception.Message)
         }
-        if ([bool]$AccessApplication.IsCompiled) { return [pscustomobject]@{ ok = $true } }
+        if ([bool]$AccessApplication.IsCompiled) { return [pscustomobject]@{ ok = $true; verified = $true } }
     }
     # Access cannot bring form/report code-behind (document modules, type 100) to a compiled
     # state headless (#543/#547), so with document-module code an uncompiled copy is not proof
@@ -2453,7 +2458,100 @@ function Invoke-TestSandboxCompile {
         Write-Status -Message "ADVERTENCIA: la copia sandbox sigue sin compilar y tiene modulos de documento; no se puede confirmar un error de compilacion headless. Se ejecutan los tests." -Color Yellow
         return [pscustomobject]@{ ok = $true; verified = $false }
     }
-    return & $failure "The VBA project does not compile (Application.IsCompiled is False after acCmdCompileAndSaveAllModules). No test was run. Fix the compile error in Access (Debug > Compile), then rerun test_vba."
+    return & $failure "The VBA project does not compile (Application.IsCompiled is False after acCmdCompileAndSaveAllModules)."
+}
+
+function Get-PreCompileBackupPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    Param(
+        [Parameter(Mandatory = $true)][string]$AccessPath,
+        [datetime]$Timestamp = (Get-Date)
+    )
+    $full = [System.IO.Path]::GetFullPath($AccessPath)
+    $dir = [System.IO.Path]::GetDirectoryName($full)
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($full)
+    $ext = [System.IO.Path]::GetExtension($full)
+    if ([string]::IsNullOrEmpty($ext)) { $ext = ".accdb" }
+    $stamp = $Timestamp.ToString("yyyyMMdd-HHmmssfff", [System.Globalization.CultureInfo]::InvariantCulture)
+    return (Join-Path $dir "${name}.pre-compile-${stamp}${ext}")
+}
+
+function Replace-CompiledBinaryWithBackup {
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory = $true)][string]$AccessPath,
+        [Parameter(Mandatory = $true)][string]$CompiledCopyPath,
+        [Parameter(Mandatory = $true)][string]$BackupPath,
+        [scriptblock]$BeforeSwapHook = $null
+    )
+    $accessFull = [System.IO.Path]::GetFullPath($AccessPath)
+    $compiledFull = [System.IO.Path]::GetFullPath($CompiledCopyPath)
+    $backupFull = [System.IO.Path]::GetFullPath($BackupPath)
+
+    if (-not (Test-Path -LiteralPath $accessFull)) {
+        throw "Refusing to replace '$accessFull': target binary does not exist."
+    }
+    if (-not (Test-Path -LiteralPath $compiledFull)) {
+        throw "Refusing to replace '$accessFull': compiled copy '$compiledFull' does not exist."
+    }
+    if ([string]::Equals($accessFull, $compiledFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to replace '$accessFull': compiled copy path equals the original binary."
+    }
+    if ([string]::Equals($accessFull, $backupFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to replace '$accessFull': backup path equals the original binary."
+    }
+
+    if (-not (Test-AccessDatabaseExclusiveAvailable -AccessPath $accessFull)) {
+        throw ("ACCESS_DATABASE_LOCKED: another process holds '{0}' open; refusing to replace the binary." -f $accessFull)
+    }
+
+    $origSize = (Get-Item -LiteralPath $accessFull).Length
+    $origHash = (Get-FileHash -LiteralPath $accessFull -Algorithm SHA256).Hash
+    $compiledSize = (Get-Item -LiteralPath $compiledFull).Length
+    $compiledHash = (Get-FileHash -LiteralPath $compiledFull -Algorithm SHA256).Hash
+
+    Copy-Item -LiteralPath $accessFull -Destination $backupFull -Force -ErrorAction Stop
+    if ($null -ne $BeforeSwapHook) {
+        & $BeforeSwapHook
+    }
+
+    if (-not (Test-Path -LiteralPath $backupFull)) {
+        throw "Refusing to replace '$accessFull': pre-compile backup '$backupFull' is missing."
+    }
+    $backupSize = (Get-Item -LiteralPath $backupFull).Length
+    $backupHash = (Get-FileHash -LiteralPath $backupFull -Algorithm SHA256).Hash
+    if ($backupSize -ne $origSize -or -not [string]::Equals($backupHash, $origHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $backupFull -Force -ErrorAction SilentlyContinue
+        throw "Refusing to replace '$accessFull': pre-compile backup verification failed (size or SHA-256 mismatch)."
+    }
+
+    $targetDir = [System.IO.Path]::GetDirectoryName($accessFull)
+    $stagingPath = Join-Path $targetDir (([System.IO.Path]::GetFileName($accessFull)) + ".compile-staging-" + [guid]::NewGuid().ToString("N"))
+    try {
+        Copy-Item -LiteralPath $compiledFull -Destination $stagingPath -Force -ErrorAction Stop
+        $stagedSize = (Get-Item -LiteralPath $stagingPath).Length
+        $stagedHash = (Get-FileHash -LiteralPath $stagingPath -Algorithm SHA256).Hash
+        if ($stagedSize -ne $compiledSize -or -not [string]::Equals($stagedHash, $compiledHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing to replace '$accessFull': staged compiled copy failed SHA-256 verification before swap."
+        }
+        try {
+            [System.IO.File]::Replace($stagingPath, $accessFull, [NullString]::Value, $true)
+        } catch [System.NotSupportedException], [System.PlatformNotSupportedException] {
+            [System.IO.File]::Copy($stagingPath, $accessFull, $true)
+            Remove-Item -LiteralPath $stagingPath -Force -ErrorAction SilentlyContinue
+        }
+        $finalSize = (Get-Item -LiteralPath $accessFull).Length
+        $finalHash = (Get-FileHash -LiteralPath $accessFull -Algorithm SHA256).Hash
+        if ($finalSize -ne $compiledSize -or -not [string]::Equals($finalHash, $compiledHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Copy-Item -LiteralPath $backupFull -Destination $accessFull -Force -ErrorAction SilentlyContinue
+            throw "Compiled binary replacement failed post-swap verification for '$accessFull'; restored from backup '$backupFull'."
+        }
+    } finally {
+        if (Test-Path -LiteralPath $stagingPath) {
+            Remove-Item -LiteralPath $stagingPath -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 # #1945 - VBE.ActiveVBProject can be Nothing for the database Access just
@@ -6067,6 +6165,104 @@ function Invoke-RunTestsAction {
     }
 }
 
+function Invoke-CompileBinaryAction {
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory = $true)][ref]$Session,
+        [Parameter(Mandatory = $true)][string]$AccessPath,
+        [string]$Password = "",
+        [switch]$AllowStartupExecution,
+        [switch]$ReadOnly,
+        [switch]$Json
+    )
+
+    if ([string]::IsNullOrWhiteSpace($AccessPath)) {
+        throw "Compile-Binary requires -AccessPath pointing at the configured .accdb."
+    }
+    $accessFull = [System.IO.Path]::GetFullPath($AccessPath)
+    if (-not (Test-Path -LiteralPath $accessFull)) {
+        throw "Compile-Binary: source .accdb not found at '$accessFull'."
+    }
+    $backupPath = Get-PreCompileBackupPath -AccessPath $accessFull
+
+    if (-not $ReadOnly -and -not (Test-AccessDatabaseExclusiveAvailable -AccessPath $accessFull)) {
+        throw ("ACCESS_DATABASE_LOCKED: another process holds '{0}' open; refusing to compile or replace the binary." -f $accessFull)
+    }
+
+    $sandboxPath = Get-TestSandboxPath -AccessPath $accessFull
+    $sandboxOwnedBySession = $false
+    $watcher = $null
+    try {
+        $Session.Value = Open-AccessDatabase -AccessPath $sandboxPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
+        $Session.Value | Add-Member -NotePropertyName DatabasePath -NotePropertyValue $sandboxPath -Force
+        $Session.Value | Add-Member -NotePropertyName SandboxPath -NotePropertyValue $sandboxPath -Force
+        $sandboxOwnedBySession = $true
+
+        if ($ReadOnly) {
+            $check = Invoke-TestSandboxCompile -AccessApplication $Session.Value.AccessApplication -SandboxPath $sandboxPath -AccessPath $accessFull -CheckOnly
+            Write-DysflowResult -Result ([pscustomobject]@{
+                dryRun            = $true
+                willExecute       = $false
+                targetPath        = $accessFull
+                backupPath        = $backupPath
+                currentlyCompiled = [bool]$check.currentlyCompiled
+            }) -Depth 6
+            return
+        }
+
+        $watcher = Start-DysflowModalWatcher -AccessPid ([int]$Session.Value.ProcessId)
+
+        $compileResult = Invoke-TestSandboxCompile -AccessApplication $Session.Value.AccessApplication -SandboxPath $sandboxPath -AccessPath $accessFull
+        if ($null -ne $watcher -and $null -ne $watcher.Detection) {
+            $watcher.Release()
+            $failure = Resolve-DysflowModalFailure -Detection $watcher.Settle(10000) -AccessApplication $Session.Value.AccessApplication -Phase "compile"
+            Write-DysflowResult -Result ([pscustomobject]$failure) -Depth 6
+            throw ($failure.error.code + ": " + $failure.error.message)
+        }
+        if (-not $compileResult.ok) {
+            Write-DysflowResult -Result $compileResult -Depth 6
+            throw ("VBA_COMPILE_ERROR: " + $compileResult.error.message)
+        }
+        if ($compileResult.PSObject.Properties['verified'] -and $compileResult.verified -eq $false) {
+            Write-DysflowResult -Result ([pscustomobject]@{
+                dryRun     = $false
+                compiled   = $false
+                verified   = $false
+                targetPath = $accessFull
+                backupPath = $null
+                reason     = "The project contains form or report code-behind that Access cannot verify as compiled headlessly (#543/#547); the original binary was left untouched."
+            }) -Depth 6
+            return
+        }
+
+        if ($null -ne $watcher) {
+            $watcher.Dispose()
+            $watcher = $null
+        }
+        $localSession = $Session.Value
+        $closeResult = Close-AccessDatabase -Session $localSession -AccessPath $sandboxPath -Password $Password
+        $Session.Value = $null
+        $sandboxOwnedBySession = $false
+
+        $quitFailed = $null -ne $closeResult -and $closeResult.PSObject.Properties['QuitFailed'] -and [bool]$closeResult.QuitFailed
+        if ($quitFailed) {
+            throw "ACCESS_QUIT_FAILED_EDIT_NOT_SAVED: Access did not close cleanly after compiling the sandbox copy; the original binary was left untouched."
+        }
+
+        Replace-CompiledBinaryWithBackup -AccessPath $accessFull -CompiledCopyPath $sandboxPath -BackupPath $backupPath
+        Write-DysflowResult -Result ([pscustomobject]@{
+            dryRun     = $false
+            compiled   = $true
+            verified   = $true
+            targetPath = $accessFull
+            backupPath = $backupPath
+        }) -Depth 6
+    } finally {
+        if ($null -ne $watcher) { $watcher.Dispose() }
+        if (-not $sandboxOwnedBySession) { Remove-TestSandbox -SandboxPath $sandboxPath }
+    }
+}
+
 function Invoke-FixEncodingAction {
     [CmdletBinding()]
     Param(
@@ -6242,15 +6438,16 @@ $session = $null
 $script:DeferDysflowResult = $true
 
 try {
-    # Issue #1861 - Generate-ERD writes only its Markdown file, so it must not
-    # create the source destination root as a side effect.
-    if ($Action -ne "Generate-ERD") {
+    # Issue #1861 / #2053 - Generate-ERD writes only its Markdown file and
+    # Compile-Binary touches only the .accdb + temp copy + pre-compile backup,
+    # so neither action resolves or creates the source destination root.
+    if ($Action -ne "Generate-ERD" -and $Action -ne "Compile-Binary") {
         $DestinationRoot = Resolve-DestinationRoot -DestinationRoot $DestinationRoot
     }
 
     if ($Action -ne "Generate-ERD") {
         $AccessPath = Resolve-AccessPath -AccessPath $AccessPath
-        if ($Action -ne "Run-Tests") {
+        if ($Action -ne "Run-Tests" -and $Action -ne "Compile-Binary") {
             $ModulesPath = Resolve-ModulesPath -DestinationRoot $DestinationRoot -AccessPath $AccessPath -Action $Action
         }
         if (-not $Json) {
@@ -6335,6 +6532,13 @@ try {
 
     } elseif ($Action -eq "Run-Tests") {
         Invoke-RunTestsAction -Session ([ref]$session) -ProceduresJson $ProceduresJson -ProceduresJsonFile $ProceduresJsonFile -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution -StallTimeoutMs $StallTimeoutMs -Json:$Json
+
+    } elseif ($Action -eq "Compile-Binary") {
+        # Issue #2053 — opt-in compilation of the user's binary via a verified
+        # temporary copy under the #2051 modal watcher plus a pre-compile backup.
+        # Never compiles the user's .accdb in place, and never restores the old
+        # `Compile` action / `compile_vba` tool removed in #759.
+        Invoke-CompileBinaryAction -Session ([ref]$session) -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution -ReadOnly:$ReadOnly -Json:$Json
 
     # feat-759-no-compile (v1.19.0) — the `Compile` action dispatcher branch
     # was removed. The compile_vba MCP tool is gone, and the helper functions
