@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "runtime": {
-    "version": "4.8.2",
+    "version": "4.8.3",
     "commit": "42f135b51afff6ef59772262cbca6e381f694a74",
     "runtimePath": "dist/cli/index.js"
   },
@@ -419,7 +419,7 @@
   },
   "baseline": {
     "generatedFrom": {
-      "version": "4.8.2",
+      "version": "4.8.3",
       "commit": "42f135b51afff6ef59772262cbca6e381f694a74",
       "runtimePath": "dist/cli/index.js"
     }

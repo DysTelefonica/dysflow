@@ -127,7 +127,7 @@ export async function initializeMcpE2eSandbox(plan, { projectId }) {
         accessPath: "NoConformidades.accdb",
         backendPath: "NoConformidades_Datos.accdb",
         destinationRoot: "src",
-        timeoutMs: 90000,
+        timeoutMs: 180000,
         passwordEnv: "ACCESS_VBA_PASSWORD",
         frontendPasswordEnv: "ACCESS_VBA_PASSWORD",
         backendPasswordEnv: "ACCESS_VBA_PASSWORD",
