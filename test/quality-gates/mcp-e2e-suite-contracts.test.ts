@@ -46,15 +46,20 @@ describe("mcp-e2e.mjs — verify_code timeout contracts (#fix-verify-code-timeou
   const src = readSource(MCP_E2E_PATH);
 
   it("every verify_code call passes an explicit timeoutMs >= 180000", () => {
-    // Greedy match: capture each verify_code record(...) invocation
-    // including its closing paren. Matches against the literal 180000
-    // budget so any future shrink is caught immediately.
     const calls = src.match(/record\(\s*"vba-sync"\s*,\s*"verify_code"[\s\S]*?\)/g) ?? [];
     expect(calls.length, "no verify_code record() calls found in mcp-e2e.mjs").toBeGreaterThan(0);
     for (const call of calls) {
-      expect(call, `verify_code call missing timeoutMs >= 180000: ${call.slice(0, 200)}…`).toMatch(
-        /timeoutMs\s*:\s*(?:18[0-9]{4}|2[0-9]{5,})/,
-      );
+      const timeouts = [...call.matchAll(/timeoutMs\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
+      expect(
+        timeouts.length,
+        `verify_code call missing inner+outer timeoutMs: ${call.slice(0, 200)}…`,
+      ).toBeGreaterThanOrEqual(2);
+      for (const timeoutMs of timeouts) {
+        expect(
+          timeoutMs,
+          `verify_code call timeoutMs < 180000: ${call.slice(0, 200)}…`,
+        ).toBeGreaterThanOrEqual(180_000);
+      }
     }
   });
 
@@ -209,13 +214,16 @@ describe("mcp-e2e.mjs — sync_binary plan fixture (#1280)", () => {
 describe("mcp-e2e.mjs — whole-project sync_binary timeout budget (#1286)", () => {
   const src = readSource(MCP_E2E_PATH);
 
-  it("gives the whole-project plan the same 180s runtime and harness budget as verify_code", () => {
+  it("gives the whole-project plan the same >= 360s runtime and harness budget as whole-project verify_code", () => {
     const call = src.match(
       /record\(\s*"vba-sync"\s*,\s*"sync_binary:empty-moduleNames"[\s\S]*?\);/,
     )?.[0];
     expect(call, "no sync_binary:empty-moduleNames record() call found").toBeDefined();
     expect(call).toMatch(/moduleNames\s*:\s*\[\]/);
-    expect(call?.match(/timeoutMs\s*:\s*180000/g)).toHaveLength(2);
+    const timeouts = [...(call ?? "").matchAll(/timeoutMs\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
+    expect(timeouts).toHaveLength(2);
+    expect(timeouts[0]).toBe(timeouts[1]);
+    expect(timeouts[0]).toBeGreaterThanOrEqual(360_000);
   });
 });
 
