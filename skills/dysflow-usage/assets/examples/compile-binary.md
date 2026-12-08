@@ -1,6 +1,6 @@
 # `compile_binary`
 
-> **Phase**: sync  ·  **Access**: conditional-write  ·  **Status**: preferred (_meta["dysflow/workflow"].status)
+> **Phase**: tests  ·  **Access**: conditional-write  ·  **Status**: preferred (_meta["dysflow/workflow"].status)
 
 ## What it does
 

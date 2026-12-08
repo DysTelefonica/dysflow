@@ -2,42 +2,42 @@
   "schemaVersion": 1,
   "runtime": {
     "version": "4.7.5",
-    "commit": "3ac323e97dadda566fb04c4e6e47eaa06fccf2e4",
+    "commit": "46a376988f021ab947071553638f269d7d0447cc",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 73,
   "metrics": {
     "toolsList": {
-      "logicalBytes": 86232,
-      "wireBytes": 86267
+      "logicalBytes": 86233,
+      "wireBytes": 86268
     },
     "bootstrap": {
       "logicalBytes": 1102,
       "wireBytes": 3807
     },
     "getCapabilities": {
-      "logicalBytes": 63238,
-      "wireBytes": 64243
+      "logicalBytes": 63239,
+      "wireBytes": 64244
     },
     "getCapabilitiesCompact": {
-      "logicalBytes": 50218,
-      "wireBytes": 51053
+      "logicalBytes": 50219,
+      "wireBytes": 51054
     },
     "schemaFull": {
-      "logicalBytes": 844965,
-      "wireBytes": 853387
+      "logicalBytes": 844968,
+      "wireBytes": 853390
     },
     "schemaCompact": {
-      "logicalBytes": 122514,
-      "wireBytes": 130865
+      "logicalBytes": 122517,
+      "wireBytes": 130868
     },
     "schemaIndex": {
       "logicalBytes": 3732,
       "wireBytes": 12189
     },
     "describeTool": {
-      "logicalBytes": 766578,
-      "wireBytes": 2200977
+      "logicalBytes": 766581,
+      "wireBytes": 2200986
     },
     "describeToolSelected": {
       "logicalBytes": 185811,
@@ -153,17 +153,17 @@
       {
         "name": "access_force_cleanup_orphaned",
         "logicalBytes": 261,
-        "share": 0.01567
+        "share": 0.015669
       },
       {
         "name": "cleanup_access_operation",
         "logicalBytes": 249,
-        "share": 0.01495
+        "share": 0.014949
       },
       {
         "name": "migrate_project_config",
         "logicalBytes": 248,
-        "share": 0.01489
+        "share": 0.014889
       },
       {
         "name": "generate_form_design_plan",
@@ -183,22 +183,22 @@
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 242,
-        "share": 0.014529
+        "share": 0.014528
       },
       {
         "name": "resolve_project",
         "logicalBytes": 242,
-        "share": 0.014529
+        "share": 0.014528
       },
       {
         "name": "clean_stale_markers",
         "logicalBytes": 241,
-        "share": 0.014469
+        "share": 0.014468
       },
       {
         "name": "clear_worktree_cache",
         "logicalBytes": 241,
-        "share": 0.014469
+        "share": 0.014468
       }
     ],
     "describeTool": [
@@ -240,7 +240,7 @@
       {
         "name": "verify_code",
         "logicalBytes": 17066,
-        "share": 0.022263
+        "share": 0.022262
       },
       {
         "name": "import_all",
@@ -302,19 +302,19 @@
       {
         "name": "relink_directory",
         "logicalBytes": 12977,
-        "share": 0.015361
+        "share": 0.01536
       }
     ],
     "schemaCompact": [
       {
         "name": "verify_code",
         "logicalBytes": 1778,
-        "share": 0.014529
+        "share": 0.014528
       },
       {
         "name": "vba_orphan_audit",
         "logicalBytes": 1644,
-        "share": 0.013434
+        "share": 0.013433
       },
       {
         "name": "bootstrap",
@@ -324,7 +324,7 @@
       {
         "name": "migrate_project_config",
         "logicalBytes": 1584,
-        "share": 0.012944
+        "share": 0.012943
       },
       {
         "name": "access_force_cleanup_orphaned",
@@ -334,12 +334,12 @@
       {
         "name": "clean_stale_markers",
         "logicalBytes": 1567,
-        "share": 0.012805
+        "share": 0.012804
       },
       {
         "name": "import_modules",
         "logicalBytes": 1562,
-        "share": 0.012764
+        "share": 0.012763
       },
       {
         "name": "export_modules",
@@ -349,7 +349,7 @@
       {
         "name": "sync_binary",
         "logicalBytes": 1463,
-        "share": 0.011955
+        "share": 0.011954
       },
       {
         "name": "exec_sql",
@@ -420,7 +420,7 @@
   "baseline": {
     "generatedFrom": {
       "version": "4.7.5",
-      "commit": "3ac323e97dadda566fb04c4e6e47eaa06fccf2e4",
+      "commit": "46a376988f021ab947071553638f269d7d0447cc",
       "runtimePath": "dist/cli/index.js"
     }
   }

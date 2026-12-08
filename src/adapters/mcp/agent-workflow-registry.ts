@@ -199,7 +199,7 @@ const BOOTSTRAP_TOOLS = new Set([
   "clear_worktree_cache",
   "migrate_project_config",
 ]);
-const TEST_TOOLS = new Set(["validate_manifest", "test_vba", "get_test_run"]);
+const TEST_TOOLS = new Set(["validate_manifest", "test_vba", "get_test_run", "compile_binary"]);
 const RECOVERY_TOOLS = new Set([
   "list_access_operations",
   "cleanup_access_operation",

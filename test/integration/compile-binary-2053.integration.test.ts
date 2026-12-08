@@ -7,6 +7,7 @@ import { createDysflowMcpTools } from "../../src/adapters/mcp/tools.js";
 import { VbaSyncAdapter } from "../../src/adapters/vba-sync/vba-sync-adapter.js";
 import { successResult } from "../../src/core/contracts/index.js";
 import { InMemoryAccessOperationRegistry } from "../../src/core/operations/access-operation-registry.js";
+import { noopPreflightCleanup } from "../_helpers/noop-preflight-cleanup.js";
 
 const REPO_ROOT = resolve(__dirname, "..", "..");
 const SCRIPT_PATH = join(REPO_ROOT, "scripts", "dysflow-vba-manager.ps1");
@@ -196,6 +197,7 @@ describe.skipIf(!HAS_REAL_ACCESS)("compile_binary real-Access integration smoke 
         destinationRoot: join(root, "src"),
         scriptPath: SCRIPT_PATH,
         operationRegistry: registry,
+        preflightCleanup: noopPreflightCleanup(),
       });
       const tools = createDysflowMcpTools({
         writes: true,
@@ -273,6 +275,7 @@ describe.skipIf(!HAS_REAL_ACCESS)("compile_binary real-Access integration smoke 
         destinationRoot: join(root, "src"),
         scriptPath: SCRIPT_PATH,
         operationRegistry: registry,
+        preflightCleanup: noopPreflightCleanup(),
       });
       const tools = createDysflowMcpTools({
         writes: true,
