@@ -14,20 +14,22 @@ fails, do not improvise inside it — follow the linked references.
 
 ```text
 (1) Write the test on disk and import_modules({moduleNames:["<test module>"], apply:true}).
-(2) RED: test_vba(proceduresJson:"[{\"procedure\":\"Test_<module>_Foo\"}]") with no compile.
+(2) RED: test_vba(proceduresJson:"[{\"procedure\":\"Test_<module>_Foo\"}]") without compile_binary.
     Read error.details.failures[]; the RED counts only on the expected assertion.
 (3) Write the implementation and import_modules({moduleNames:["<module>"], apply:true}).
-(4) ASK the user to compile in Access (Debug > Compile) once.
-(5) User confirms with "ya está".
-(6) GREEN: the same test_vba call.
+(4) Compile the binary unattended: compile_binary({cwd, apply:false}), then compile_binary({cwd, apply:true}).
+(5) GREEN: the same test_vba call.
 ```
 
 Failure modes and recovery:
 
-- RED fails on a compile error or a procedure that was not found → not a
+- RED fails on `VBA_COMPILE_ERROR` or a procedure that was not found → not a
   RED. Fix the source or the import and rerun (2).
+- `compile_binary` or `test_vba` returns `VBA_COMPILE_ERROR` → fix the module named
+  in `error.details.firstError.module` in `src/`, re-import, and retry unattended
+  without asking the human to compile.
 - `humanCompilePending:true` refuses nothing; the runtime only adds
-  `humanCompileReminder`. Do not run GREEN before the user confirms (5).
+  `humanCompileReminder`, and `compile_binary` (`compiled:true`) clears it.
 - `ACCESS_DATABASE_LOCKED` → follow Recipe 3 to clear the lock, then
   resume at (2).
 - `MCP_PROCEDURE_NOT_ALLOWED` → declare the procedure in the `capabilities` block of
@@ -35,7 +37,7 @@ Failure modes and recovery:
   `apply:false` once as a non-executing plan.
 
 Anchor examples: `assets/examples/import-modules.md`,
-`assets/examples/test-vba.md`.
+`assets/examples/compile-binary.md`, `assets/examples/test-vba.md`.
 
 ## 2 — Drift-and-act: keep source and binary in sync
 

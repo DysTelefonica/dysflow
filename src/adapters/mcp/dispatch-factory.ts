@@ -96,8 +96,8 @@ function stripDeprecatedCompileParams(name: GeneratedDispatchToolName, input: un
     // sees the contract change without a hard error.
     console.warn(
       "[dysflow] import_modules/import_all 'compile:true' is a no-op since v1.19.0 (F13). " +
-        "The runtime no longer compiles; the human compiles in Access (Debug > Compile) " +
-        "before re-running tests.",
+        "Import never compiles in place; call compile_binary (verified copy + backup) " +
+        "or test_vba (sandbox copy) as a separate step.",
     );
   }
 

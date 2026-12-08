@@ -6,7 +6,7 @@ Invoke a public VBA procedure in the active project and return its payload. Use 
 
 ## Prerequisites
 
-- The human has compiled the project in Access (Debug > Compile) since the last import that touched this procedure. `humanCompilePending` cannot verify this: dysflow cannot observe a compile, and the flag only reminds.
+- The binary has been compiled with `compile_binary` (`apply:false` then `apply:true`) since the last import that touched this procedure. `humanCompilePending` is an informational save-only persistence indicator that `compile_binary` (`compiled:true`) clears.
 - `run_vba` opens the real binary. `test_vba` runs on a temporary copy (`../../references/test-runs.md`), so a green `run_vba` does not replace a `test_vba` result.
 - The procedure gate is **default-allow**: no allowlist entry is required. A project that declared `capabilities.procedures.strictMode: true` is the exception — there `procedureName` must appear under `capabilities.procedures.allow`, or the call must use the non-executing `apply:false` plan.
 
@@ -77,8 +77,7 @@ config edit is needed.
 
 1. Preview and apply `import_modules` with `moduleNames`, `transactional:true`, and explicit
    `apply:false` then `apply:true` calls.
-2. Stop and wait for the human to compile with **Debug > Compile VBA Project**. This is a project
-   policy checkpoint; do not describe it as automatic runtime compilation.
+2. Compile the binary unattended with `compile_binary` (`apply:false` then `apply:true`) so the binary's p-code matches the imported source without opening the user's `.accdb` in place.
 3. Preview and apply `run_vba` for the procedure.
 4. Preview and apply `delete_module`, then delete the `.bas` source and, under `strictMode`, its temporary allowlist entry.
 5. Finish with `vba_orphan_audit` plus `verify_code`; no `_Temp_` orphan or unexpected actionable
@@ -92,7 +91,7 @@ production backend writes.
 
 - Don't invent `procedureName` strings without checking the binary — use `list_objects` or an existing capability doc to confirm.
 - Under `strictMode`, don't use `apply:false` as a substitute for maintaining `capabilities.procedures.allow` when execution is intended. Either declare the procedure so the runtime can enforce the gate across every call, or decide the project does not want `strictMode` and drop the flag.
-- Don't call `run_vba` on freshly imported code before the human compiles. The runtime does not refuse the call while `humanCompilePending:true`; it adds a `humanCompileReminder`, and the binary may run stale p-code.
+- Don't call `run_vba` on freshly imported code before running `compile_binary`. The runtime does not refuse the call while `humanCompilePending:true`; it adds a `humanCompileReminder`, and the binary may run stale p-code.
 - Prefer the `<module>.<procedure>` shape — the apply path's all-modules fallback is more expensive than the targeted lookup and obscures which module actually owns the symbol. The prefix addresses dysflow's source preflight, not Access: since #1787 the runtime strips it before calling `Application.Run`, because Access resolves by procedure name and accepts only a REFERENCED database's project name as a qualifier. Both shapes therefore reach the same procedure.
 - Don't conflate `PROCEDURE_NOT_FOUND` (procedure absent from source/binary) with `PROCEDURE_NOT_CALLABLE` (procedure present in binary but Access refused to invoke it). The remediation differs — the former needs an import, the latter needs a VBE recompile.
 - Don't treat `VBA_RUNTIME_ERROR` as a compile problem. The procedure ran; recompiling cannot change what it raised. Read `error.details.vbaMessage` and fix the procedure or the data it depends on.
@@ -105,7 +104,7 @@ production backend writes.
   - `MCP_PROCEDURE_NOT_ALLOWED` — allowlist gate rejected the procedure. Reachable only under `capabilities.procedures.strictMode: true`. Surface `error.allowedProcedures` to the user.
   - `MCP_ALLOWLIST_NOT_CONFIGURED` — `strictMode: true` with no allowlist AND the non-executing `apply:false` plan was NOT used. Never emitted on the default gate.
   - `PROCEDURE_NOT_FOUND` — procedure not declared in the project's VBA source. Remediation: import or fix the procedure name.
-  - `PROCEDURE_NOT_CALLABLE` — procedure is in the binary's `VBComponents` but Access refused to invoke it. Read `error.remediation`, which dysflow derives from the source preflight: either it stripped a verified module prefix (qualification ruled out, so the p-code is stale — recompile in Access VBE, Debug → Compile) or the qualifier could not be tied to a module of this project, in which case the remediation names it and asks whether it is a referenced database whose reference resolves. Follow it ONCE — a recompile that reports no errors and does not change the outcome means the cause is elsewhere.
+  - `PROCEDURE_NOT_CALLABLE` — procedure is in the binary's `VBComponents` but Access refused to invoke it. Read `error.remediation`, which dysflow derives from the source preflight: either it stripped a verified module prefix (qualification ruled out, so the p-code is stale — run `compile_binary` with `apply:false` then `apply:true`) or the qualifier could not be tied to a module of this project, in which case the remediation names it and asks whether it is a referenced database whose reference resolves. Follow it ONCE — a recompile that reports `compiled:true` and does not change the outcome means the cause is elsewhere.
   - `VBA_RUNTIME_ERROR` — the procedure WAS invoked, ran, and raised. Remediation: read `error.details.vbaMessage` for the VBA error and fix the procedure or its state. Do NOT recompile.
   - `VBA_MANAGER_TIMEOUT`, `VBA_MANAGER_FAILED` — generic runner-side failures.
 - `error.details` — structured (for timeouts: `phase`, `wasApply`, `operationTimeoutMs`, `reapedProcessPids`, `cleanupWarnings`, `expectedLockFile`; for `PROCEDURE_NOT_CALLABLE`: `procedure`, `moduleName`, `invokedProcedureName` (the name that actually reached `Application.Run`), `runnerCode`, `runnerMessage`; for `VBA_RUNTIME_ERROR`: the same four plus `vbaMessage`).
@@ -118,7 +117,7 @@ get_capabilities  # read humanCompilePending as a reminder; it blocks nothing
 
 A recompile that does not change the outcome is diagnostic information,
 not a reason to recompile again. If `apply:true` keeps failing after a
-`Debug → Compile` that reported no errors, the procedure is callable and
+clean `compile_binary` (`compiled:true`), the procedure is callable and
 the failure is coming from inside it: expect `VBA_RUNTIME_ERROR` and read
 `error.details.vbaMessage`. Before #1681 this case was reported as
 `PROCEDURE_NOT_CALLABLE`, which sent callers into an endless

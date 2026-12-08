@@ -60,7 +60,7 @@ const SAFETY_PARAMETER_DESCRIPTIONS: Record<string, string> = {
     "Execution is limited to the configured procedure allowlist and fails closed when unavailable.",
   apply: "apply:true writes; false or omitted plans.",
   compile:
-    "Compilation is human-owned; this flag never compiles the user's binary (test_vba compiles only its sandbox copy).",
+    "Deprecated import flag (stripped no-op); import never compiles in place — use compile_binary for verified copy-and-backup compilation or test_vba for sandbox test compilation.",
   confirm: "Required confirmation for a destructive filesystem transition.",
   confirmedRequiresConfirmation:
     "Required explicit approval for a destructive operation after safety checks.",

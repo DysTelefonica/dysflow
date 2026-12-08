@@ -69,7 +69,7 @@ dysflow es la verdad del binario (.accdb real); codegraph es la verdad del grafo
 2. `form_rename_control` → renombra el control en el binario.
 3. Editar el `.cls` del source: `Me.X`/`Me!X` → nuevo nombre; handlers `X_*` → `Y_*`; importar el módulo actualizado.
 4. Verificación round-trip: `form_serialize` (read-only) del form + `compare_form` contra el estado esperado → confirmar que solo cambió el nombre del control.
-5. Gates finales: `lint_form_code` + **humano compila** en Access (Debug ▸ Compile). → See `dysflow-usage` skill for current compile contract. Reindexar codegraph.
+5. Gates finales: `lint_form_code` + `compile_binary` (`apply:false` → `apply:true`) y `test_vba` bajo el modal watcher. → Ver `dysflow-usage` para el contrato actual de `compile_binary`. Reindexar codegraph.
 
 ## Output Contract
 

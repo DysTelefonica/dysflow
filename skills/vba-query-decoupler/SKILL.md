@@ -75,7 +75,7 @@ qdf.Close
 ```
 
 ### Paso 4: Verificación
-1. Tras el `import_modules`, el **humano compila** en Access (Debug ▸ Compile). → See `dysflow-usage` skill for current compile contract.
+1. Tras el `import_modules`, compila de forma desatendida con `compile_binary` (`apply:false` → `apply:true`). → Ver `dysflow-usage` para el contrato actual de `compile_binary`.
 2. Corre la suite de tests unitarios/integración (`access-vba-tdd-fundamentos`) para asegurar que la query procesa correctamente los datos y respeta el límite del tipo de campo Memo.
 
 ## Output Contract
@@ -93,4 +93,4 @@ qdf.Close
 | Leaving inline SQL untouched in VBA modules | Extract to a saved QueryDef with `[p_Parametro]` placeholders per Paso 2 |
 | Renaming a QueryDef without previewing consumers | Run `codegraph_explore` first to map the call sites that reference it |
 | Writing a Memo-bound parameter through `QueryDef.Execute` | Use the Recordset path (Edit/Update) or declare the parameter as `MEMO` in the SQL header |
-| Skipping the post-import compile gate | Ask the human to run Debug ▸ Compile in Access before declaring the refactor done |
+| Skipping the post-import compile step | Run `compile_binary` (`apply:false` then `apply:true`) and `test_vba` unattended before declaring the refactor done |

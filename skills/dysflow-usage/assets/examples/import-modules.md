@@ -6,7 +6,7 @@ Imports selected UTF-8 disk modules into the Access binary with rollback-safe di
 
 ## When to use
 
-Use after editing a focused source slice. A RED test may run right after the import; the human compiles once before the GREEN run (HR-1 of `dysflow-arnes`).
+Use after editing a focused source slice. A RED test runs right after the import without `compile_binary`; after importing the implementation, compile unattended with `compile_binary` (`apply:false` then `apply:true`) and run `test_vba` for GREEN (HR-1 of `dysflow-arnes`).
 
 ## Required flags
 
@@ -78,9 +78,9 @@ Verbose module entries also include source/destination snapshots, `truncated`,
 
 - `../../references/error-codes.md`
 
-## TODO before production use
+## Post-import compilation
 
-After committing the implementation, ask the human to compile in Access once and wait before the GREEN run. A RED run needs no compile.
+After committing the implementation, compile unattended with `compile_binary` (`apply:false` then `apply:true`) and run `test_vba` for GREEN. A RED run needs no `compile_binary` call.
 ## Choosing the right tool
 
 This is a specialized tool. When its write-capable path is covered by a preferred workflow tool, Dysflow keeps the call successful and appends an informational `PREFERRED_TOOL_AVAILABLE` item to `warnings[]`. Follow the warning's `preferred`, `rationale`, and `docsAnchor` fields on the next iteration. Pass `forceSpecialized:true` only when granular control is intentional; the dispatcher consumes the flag before invoking this tool. Read-only specialized calls are not warned, and legacy calls use the escalated `LEGACY_TOOL_AVAILABLE` code.

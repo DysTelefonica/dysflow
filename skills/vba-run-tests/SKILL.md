@@ -40,7 +40,7 @@ Load before running a VBA test manifest or focused test subset through Dysflow. 
 |---|---|
 | Manifest is provided | Run `validate_manifest`; continue only when valid. |
 | Manifest validation fails | Return typed errors and do not call `test_vba`. |
-| `humanCompilePending:true` | Stop, ask the human to compile in Access, then re-check before `test_vba`. |
+| `humanCompilePending:true` | Informational save-only persistence indicator (never blocks `test_vba`); run `compile_binary` (`apply:false` then `apply:true`) when delivering a compiled binary or before `run_vba`. |
 | `humanCompilePending:false` | Continue to authorization and execution gates. |
 | `allowedProcedures` is missing or empty | Continue; execution is unrestricted by procedure authorization. |
 | `allowedProcedures` is non-empty and contains every selected procedure | Continue to execution. |
@@ -55,9 +55,9 @@ Load before running a VBA test manifest or focused test subset through Dysflow. 
 2. Resolve the project and verify the binary, sandbox, and write gates; fetch `allowedProcedures` through `get_capabilities({view:"compact", include:["allowedProcedures"]})`.
 3. List Access operations and record only evidence returned by Dysflow.
 4. Run `validate_manifest` for the selected manifest; stop on any invalid result.
-5. Read `humanCompilePending`; when true, stop for human compilation and re-read it after confirmation.
+5. Read `humanCompilePending` as an informational indicator only (never stop to ask the human to compile); for GREEN runs after an implementation import, run `compile_binary` (`apply:false` then `apply:true`) unattended.
 6. Apply authorization only when `allowedProcedures` is non-empty; block out-of-list procedures without editing configuration.
-7. Call `test_vba` only after manifest, compilation, authorization, and sandbox gates pass.
+7. Call `test_vba` after manifest, authorization, and sandbox gates pass (`test_vba` compiles its sandbox copy under the modal watcher).
 8. List Access operations again and clean only operations proven to belong to this run.
 9. Return every Output Contract key, including empty arrays and null values.
 

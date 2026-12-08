@@ -35,7 +35,7 @@ dysflow es la verdad del binario (.accdb real); codegraph es la verdad del grafo
 - **HR-2. Write-gate**: `form_serialize` es read-only (seguro siempre); `form_deserialize` escribe al binario vía LoadFromText y está gated — requiere confirmación explícita antes de invocarlo. Nunca deserializar sin un `compare_form` planificado para verificar el resultado.
 - **HR-3.** Preferir primitivas de mutación (`form_add_control`, `form_move_control`, `form_rename_control`) para fixes puntuales de propiedades/posición/nombre: son quirúrgicas y no reescriben el form entero. La vía serialize → editar IR → deserialize es solo para fixes estructurales que las primitivas no cubren.
 - **HR-4.** Siempre capturar el estado ANTES (`form_serialize` + `inspect_form`) para poder hacer `compare_form` antes/después y detectar efectos colaterales.
-- **HR-5.** Gate final obligatorio: **humano compila** en Access (Debug ▸ Compile) tras cualquier cambio que toque el `.cls` o los nombres de controles/handlers. → See `dysflow-usage` skill for current human-compile contract.
+- **HR-5.** Gate final obligatorio: compilación y verificación desatendida con `compile_binary` (`apply:false` → `apply:true`) y `test_vba` bajo el modal watcher tras cualquier cambio que toque el `.cls` o los nombres de controles/handlers. → Ver `dysflow-usage` para el contrato actual de `compile_binary`.
 - **HR-6.** Un rename de control dentro de una reparación sigue las reglas de `vba-control-rename-safe` (handlers en sync, refs cross-form).
 
 ## Decision Gates
@@ -70,7 +70,7 @@ dysflow es la verdad del binario (.accdb real); codegraph es la verdad del grafo
 ### Fase 3 — Verificación
 
 8. `compare_form` antes/después → el diff debe corresponder EXACTAMENTE a los fixes planificados; cualquier cambio extra → investigar.
-9. **Humano compila** en Access (Debug ▸ Compile) — hard gate. → See `dysflow-usage` skill for current compile contract.
+9. Compilación desatendida con `compile_binary` (`apply:false` → `apply:true`) y validación con `test_vba` bajo el modal watcher. → Ver `dysflow-usage` para el contrato actual de `compile_binary`.
 10. Verificación de grafo: reindex de codegraph y confirmar que los bindings RecordSource/RowSource del form resuelven a objetos existentes y los handlers tienen su control.
 11. Emitir `repair_report_json`.
 
@@ -104,5 +104,5 @@ dysflow es la verdad del binario (.accdb real); codegraph es la verdad del grafo
 | Mezclar fix de código (`.cls`) con fix de UI (`.form.txt`) en un mismo paso | Partir en dos reparaciones: edición del `.cls` por un lado, primitivas o IR-edit del form por otro; mezclar las vías rompe round-trip |
 | Llamar `form_deserialize` sin un `compare_form` planificado para verificar el resultado | Planificar la verificación primero; deserializar sin gate de comparación es write-gate violation (HR-2) |
 | Auto-aplicar fixes estructurales cuando el diagnóstico sugiere primitivas | Respetar la decisión de la Decision Gates: `form_move_control` / `form_rename_control` / `form_add_control` para fixes puntuales; IR+deserialize solo para estructura corrupta o fixes multi-control |
-| Saltarse el gate de humano-compila (`Debug ▸ Compile`) tras tocar el `.cls` | Tratar `humano compila` como hard gate; el binario puede compilar localmente y romperse al cruzar referencias, y solo el humano lo detecta |
+| Saltarse la compilación/validación desatendida (`compile_binary` + `test_vba`) tras tocar el `.cls` | Ejecutar siempre `compile_binary` y `test_vba` bajo el modal watcher para detectar referencias rotas de forma desatendida |
 | Corregir un form cuando hay drift binario vs source detectado durante el diagnóstico | Parar, ejecutar `vba-workflow`, re-diagnosticar desde cero; aplicar fixes sobre un binario driftado amplifica la corrupción |

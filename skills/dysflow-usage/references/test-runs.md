@@ -10,9 +10,9 @@ During a run, `CurrentProject.Path` is the sandbox folder. Paths relative to the
 
 Changes the run makes to the copy are deleted with it. The copy keeps the frontend's table links, so it does not isolate backend data: HR-3 of `dysflow-arnes` still applies.
 
-## `test_vba` compiles the copy first
+## `test_vba` and `compile_binary` compile only a `%TEMP%` copy
 
-Before it runs any test, `test_vba` compiles the sandbox copy: `RunCommand(126)` (`acCmdCompileAndSaveAllModules`), then `Application.IsCompiled`. A copy that is already compiled is not recompiled. This is the only compile Dysflow performs; it never compiles the user's binary (HR-1 of `dysflow-arnes`). Source: `Invoke-TestSandboxCompile` in `scripts/dysflow-vba-manager.ps1` (issue #1911).
+Before it runs any test, `test_vba` compiles the sandbox copy: `RunCommand(126)` (`acCmdCompileAndSaveAllModules`), then `Application.IsCompiled`. A copy that is already compiled is not recompiled. Dysflow never compiles the user's binary in place: `test_vba` compiles its disposable sandbox copy, and `compile_binary` (#2053) compiles a disposable `%TEMP%\dysflow-test-sandbox-*` copy under the modal watcher and replaces the `.accdb` only after writing and verifying `<name>.pre-compile-<timestamp>.accdb` (HR-1 of `dysflow-arnes`). Source: `Invoke-TestSandboxCompile` and `Invoke-CompileBinaryAction` in `scripts/dysflow-vba-manager.ps1` (issues #1911, #2053).
 
 - Without it, `Application.Run` compiles on demand, and a compile error opens a modal VBE dialog that the COM call never returns from: the run hangs until it times out.
 - When the copy does not compile, the result is `VBA_COMPILE_ERROR` and no test runs. `error.details.firstError.module` names the module when Access reports it.
@@ -59,11 +59,11 @@ Rules the runtime enforces:
 
 ## Compile reminder
 
-`humanCompilePending` is a reminder, not a gate. While it is `true`, successful `import_modules`, `import_all`, `delete_module`, `test_vba` and `run_vba` results carry a `humanCompileReminder` field (`withHumanCompileReminder` in `src/adapters/mcp/result-translation.ts`). No tool refuses a call because of it. `bootstrap-and-capabilities.md` explains when the flag turns on and off.
+`humanCompilePending` is an informational save-only persistence indicator, not a gate. While it is `true`, successful `import_modules`, `import_all`, `delete_module`, `test_vba` and `run_vba` results carry a `humanCompileReminder` field (`withHumanCompileReminder` in `src/adapters/mcp/result-translation.ts`). No tool refuses a call because of it, and both `compile_binary` (`compiled:true`) and a clean `verify_code` clear it. `bootstrap-and-capabilities.md` explains when the flag turns on and off.
 
-Compiling is a team convention (HR-1 of `dysflow-arnes`):
+The TDD loop runs unattended (HR-1 of `dysflow-arnes`):
 
-1. Import the test and run it RED with no compile. It counts only when it fails on the expected assertion, not on a compile error or a procedure that was not found.
-2. Import the implementation.
-3. Ask the human to compile in Access once (Debug > Compile) and wait for confirmation.
+1. Import the test and run it RED without `compile_binary`. It counts only when it fails on the expected assertion, not on `VBA_COMPILE_ERROR` or a procedure that was not found.
+2. Import the implementation (`import_modules`).
+3. Compile the binary unattended with `compile_binary` (`apply:false` then `apply:true`); if `VBA_COMPILE_ERROR` is returned, fix the module in `src/`, re-import, and retry without asking the human to compile.
 4. Run the GREEN `test_vba`.

@@ -10,7 +10,7 @@ set -euo pipefail
 cat <<'EOF'
 [dysflow-plugin] Re-establishing context after compaction.
 
-Reminders: bootstrap first; RED runs without a compile, the human compiles once before GREEN (HR-1);
+Reminders: bootstrap first; RED runs without compile_binary, GREEN runs compile_binary + test_vba unattended (HR-1);
 NEVER dryRun/kill MSACCESS/write-prod; apply:false for plan. Rules: skills/dysflow-arnes/SKILL.md
 EOF
 

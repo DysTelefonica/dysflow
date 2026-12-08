@@ -410,7 +410,8 @@ export function classifyVbaRunnerFailure(
     return {
       code: "PROCEDURE_NOT_CALLABLE",
       retryable: true,
-      remediation: "Recompile in Access VBE (Debug → Compile) and retry.",
+      remediation:
+        "Recompile the binary with compile_binary (apply:false then apply:true) and retry.",
     };
   }
   const vbaMessage = extractInvocationInnerMessage(message);

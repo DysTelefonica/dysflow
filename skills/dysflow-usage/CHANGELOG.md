@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Replace the manual human-compile checkpoint (`Debug > Compile`) with the unattended `compile_binary` (#2053) + `test_vba` modal-watcher (#2051) workflow across `SKILL.md` Recipes, `references/test-runs.md`, `references/bootstrap-and-capabilities.md`, `references/error-codes.md`, `references/call-checks.md`, `assets/anti-patterns.md`, `assets/write-flags-matrix.md`, and bundled examples. Imports still persist via save-only and Dysflow never compiles the user's `.accdb` in place.
 - Point workflow-loop references at `vba-workflow` instead of the retired `vba-binary-sync` (`SKILL.md` `out_of_scope`, `references/transport-and-envelopes.md`) (#1964).
 - Document the import orchestration contract in `references/form-ui-and-sync.md` and its codes (`VBA_IMPORT_FAILED`, `VB_NAME_MISMATCH`, `VBA_IMPORT_PHASE_FAILED`) in `references/error-codes.md`, verified against the source. Record as stale the team-skills partial claims on exit codes `2`/`>2`, `RunCommand(280)` after a new module, the save-failure signal, and runner markers in `Tag` (#1859).
 - State that `humanCompilePending` is a reminder that refuses no call, and that a clean `verify_code`, not a compile, clears it. RED runs without a compile; the human compiles once before GREEN. Document that `test_vba` runs on a `%TEMP%` copy of the frontend while `run_vba` opens the real binary (`references/test-runs.md`). HR-4 of `dysflow-arnes` (pre-flight before every write) is retired; the other rule numbers are unchanged (#1858).

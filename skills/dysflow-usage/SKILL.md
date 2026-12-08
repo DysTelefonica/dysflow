@@ -4,9 +4,9 @@ description: "Trigger: MUST-LOAD consult before any dysflow MCP call, error read
 license: Apache-2.0
 metadata:
   author: "Andrés Román"
-  version: "3.0.0"
+  version: "3.1.0"
   status: active
-  last_verified: "2026-10-25"
+  last_verified: "2026-12-08"
   last_dysflow_version: "4.7.5"
   requires: "dysflow MCP >= 4.4"
   managed_by: "`dysflow install` / `dysflow update` ship this skill with the runtime; this user-owned mirror is the read-side surface and stays here for offline reference."
@@ -27,13 +27,13 @@ Copy the call, then fill the `<...>` values. Pass `cwd`, the worktree root, to e
 | Bootstrap the session | `bootstrap({cwd})`, then `schema({view:"index"})` |
 | Check source against binary | `verify_code({cwd})`; decide on `actionableOk`, `bulkImportable`, `bulkExportable` |
 | Plan an import of changed modules | `import_modules({cwd, moduleNames:["<Module>"], apply:false})`; then the same call with `apply:true`, adding `acknowledgeCodeBehindWins:true` when `wouldRefuse` names `FORM_CODE_BEHIND_DIVERGES` (a form edited only in its `.cls`) |
+| Compile the binary safely (copy + backup) | `compile_binary({cwd, apply:false})`, then `compile_binary({cwd, apply:true})` |
 | Export a module into the project source | `export_modules({cwd, moduleNames:["<Module>"], destinationRoot:"<worktree>/src", mutateBinary:false, apply:true})` |
 | Export a module to a folder outside the project | `export_modules({cwd, moduleNames:["<Module>"], exportPath:"<folder>", mutateBinary:false, apply:true})` |
 | Validate a test manifest | `validate_manifest({cwd, testsPath:"tests/tests.vba.json"})` |
 | Run the tests | `test_vba({cwd, testsPath:"tests/tests.vba.json"})` |
 | Run a long test plan without blocking | `test_vba({cwd, testsPath:"tests/tests.vba.json", apply:true, detach:true})`; keep working, then `get_test_run({cwd, operationId:"<id>", wait:45})` until `status` is not `running` |
-| Lint a module before import | `lint_module({cwd, module:"<Module>"})` |
-| Lint form code | `lint_form_code({cwd, moduleNames:["<Form_Name>"]})` |
+| Lint a module or form before import | `lint_module({cwd, module:"<Module>"})`; for forms, `lint_form_code({cwd, moduleNames:["<Form_Name>"]})` |
 | Inspect a form read-only | `analyze_form_ui({cwd, sourcePath:"<worktree>/src/forms/<Form_Name>.form.txt"})` |
 | Regenerate the schema diagram | `generate_erd({cwd})` |
 | Find the references to a symbol | `find_references({cwd, symbol:"<Name>", scope:"source"})` |
@@ -60,7 +60,7 @@ next step needs.
 
 | Step | Call | Use it for |
 |---|---|---|
-| 1 | `bootstrap({})` | identity, write gates, advertised surface, workflow routing, `humanCompilePending` (a reminder, never a block) |
+| 1 | `bootstrap({})` | identity, write gates, advertised surface, workflow routing, `humanCompilePending` (an informational persistence indicator, never a block) |
 | 2 | `schema({ view: "index", phase, toolName })` | every callable tool, `advertised` flag, phases |
 | 3 | `describe_tool({ name, sections })` | parameters and result contract of one tool |
 | 4 | `get_capabilities({ view: "compact" \| "full", include })` | per-tool commit flags, `effectiveDryRunDefault`, `projectConfig` |

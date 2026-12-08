@@ -85,6 +85,8 @@ describe("#1823 — run_vba names a module/procedure name collision", () => {
     if (result.ok) throw new Error("expected PROCEDURE_NOT_CALLABLE");
     expect(result.error.code).toBe("PROCEDURE_NOT_CALLABLE");
     expect(result.error.retryable).toBe(true);
-    expect(result.error.remediation).toBe("Recompile in Access VBE (Debug → Compile) and retry.");
+    expect(result.error.remediation).toBe(
+      "Recompile the binary with compile_binary (apply:false then apply:true) and retry.",
+    );
   });
 });

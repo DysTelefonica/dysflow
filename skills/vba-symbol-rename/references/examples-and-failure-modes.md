@@ -44,7 +44,7 @@
 - Procedure con 0 callers → plan retorna `impact_entries: []` + `warnings: [{ reason_code: "NO_CALLERS" }]`.
 - Procedure ambigua (`Sub X()` y `Sub X(ByVal i As Long)`) → hard-fail `PROCEDURE_AMBIGUOUS` + lista de candidatos.
 - apply con source cambiado desde el plan → hard-fail `SOURCE_CHANGED` con diff resumido.
-- apply con binario que no compila (v1.19.0+) → hard-fail `BINARY_NOT_COMPILED` + sugerencia de **compilar en Access** (Debug ▸ Compile) primero. Antes la sugerencia era `dysflow.compile_vba`; ya no existe.
+- apply con binario que no compila → hard-fail `BINARY_NOT_COMPILED` + indicación de ejecutar `compile_binary` (`apply:false` → `apply:true`) y corregir cualquier `VBA_COMPILE_ERROR` antes de renombrar.
 - apply con colisión (new_name ya existe) → hard-fail `NAME_COLLISION` sin aplicar nada.
 - Símbolo con drift binario vs source (`find_references scope=all` reporta discrepancia) → abortar y ejecutar `vba-workflow`.
 
@@ -55,7 +55,7 @@
 | `SYMBOL_NOT_FOUND` | typed error de `find_references` | Verificar nombre/qualifier |
 | `PROCEDURE_AMBIGUOUS` | overloads o símbolo en múltiples módulos | Pedir `module_qualifier` |
 | `SOURCE_CHANGED` | source mutó entre plan y apply | Re-plan |
-| `BINARY_NOT_COMPILED` | humano no compiló en Access (Debug ▸ Compile) o el compile de Access falló | Compilar/arreglar primero (v1.19.0+; antes era `dysflow.compile_vba`) |
+| `BINARY_NOT_COMPILED` | el binario no compila (`compile_binary` devolvió `VBA_COMPILE_ERROR`) | Corregir en `src/`, importar y ejecutar `compile_binary` (`apply:false` → `apply:true`) primero |
 | `NAME_COLLISION` | new_name ya en uso en el scope | Elegir otro nombre |
 | `INVALID_NEW_NAME` | caracteres inválidos VBA (espacios, símbolos) | Corregir nombre |
 | `LATE_BOUND_RISK` (warning) | hits de grep en strings — posible `CallByName` | Revisión humana |

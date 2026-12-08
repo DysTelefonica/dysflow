@@ -233,7 +233,8 @@ export type NotCallableDiagnosis = {
   retryable: boolean;
 };
 
-const STALE_PCODE_REMEDIATION = "Recompile in Access VBE (Debug → Compile) and retry.";
+const STALE_PCODE_REMEDIATION =
+  "Recompile the binary with compile_binary (apply:false then apply:true) and retry.";
 
 /**
  * Explain why Access refused to invoke a procedure, from the preflight's own
@@ -268,7 +269,7 @@ export function diagnoseNotCallable(
     return {
       message:
         `Procedure '${requestedProcedureName}' is present in the binary but Access COM cannot invoke it. ` +
-        "recompile in Access VBE (Debug → Compile) and retry.",
+        "recompile the binary with compile_binary (apply:false then apply:true) and retry.",
       remediation: STALE_PCODE_REMEDIATION,
       retryable: true,
     };
@@ -284,12 +285,12 @@ export function diagnoseNotCallable(
     message:
       `Procedure '${requestedProcedureName}' could not be invoked by Access COM, and the ` +
       `qualifier '${qualifier}' does not name a module of this project's source.${terminalRetry}` +
-      " If the name is already correct, recompile in Access VBE (Debug → Compile) and retry.",
+      " If the name is already correct, recompile the binary with compile_binary (apply:false then apply:true) and retry.",
     remediation:
       `Access resolves 'Application.Run' by procedure name; the only qualifier it accepts ` +
       `is the project name of a referenced database. Check whether '${qualifier}' is a ` +
       `referenced database and that the reference resolves.${terminalRetry} ` +
-      "If the name is already correct, recompile in Access VBE (Debug → Compile) and retry.",
+      "If the name is already correct, recompile the binary with compile_binary (apply:false then apply:true) and retry.",
     retryable: true,
   };
 }

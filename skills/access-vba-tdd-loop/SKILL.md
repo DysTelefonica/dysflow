@@ -76,7 +76,7 @@ Skills padre / hermanas: `access-vba-tdd-fundamentos`, `access-vba-tdd-sandbox`,
 | Si `MCP error -32001: Request timed out` aparece en `test_vba` | NO tocar código por intuición; reintentar con el tool de tests y payload compacto (invocación per `dysflow-usage`: `summaryOnly` + `includeLogs: "failures"` + `maxPayloadChars`). |
 | Si sospecha Access huérfano y `diagnostics.cleanupSafe: true` | Tool canónico de cleanup de operaciones (current: `cleanup_access_operation`, per `dysflow-usage`) con `operationId`. |
 | Si `cleanupSafe: false` | Pedir revisión manual o aislar por `accessPath` — nunca `Stop-Process MSACCESS`. |
-| Si el usuario reporta error de compile tras `import_modules` | Volver al paso 5 (sync de formularios) del Execution Steps — NO al paso 1. |
+| Si `compile_binary` o `test_vba` reporta `VBA_COMPILE_ERROR` tras `import_modules` | Corregir el módulo indicado en `error.details.firstError.module` en `src/`, reimportar y reintentar de forma desatendida — sin pedir al usuario que compile en Access. |
 | Si el runner compila pero falla en assertions | Leer `results[*].failures`, `run.payload`, `run.logs`; corregir comportamiento y reimportar (per `dysflow-usage`). |
 | Si cobertura de tests < 80% | Adjuntar reporte de deuda técnica antes de declarar "listo". |
 | Si necesitás ejecutar un subset explícito de tests por nombre | Pasar `proceduresJson` al tool de tests (per `dysflow-usage`). NO modificar el allowlist de `.dysflow/project.json` para esto; el allowlist es gate de runtime, no selector de subset (HR-21). |
@@ -92,8 +92,8 @@ Flujo exacto al implementar una feature:
 3. **Código de producción** → `src/modules/<Feature>.bas`.
 4. **Pre-compile audit** → correr los checks de `access-vba-tdd-fundamentos` §1.9. Si cambia la firma del helper, ejecutar el protocolo de `access-vba-tdd-fundamentos` §1.10 en TODOS los call sites.
 5. **Sync de formularios** (si aplica) → tool canónico de drift/verify (current: `verify_code`, per `dysflow-usage`).
-6. **Importar a Access** → tool canónico de import (current: `import_modules`, per `dysflow-usage`). **Notificar al usuario** que compile manualmente. Para el contrato de compile humano, ver `dysflow-usage` skill.
-7. **Correr runner** → tool canónico de tests (current: `test_vba`, per `dysflow-usage`) con `tests/tests.vba.json` solo después de que el usuario confirme compile OK. Smoke solo si tocás agregadores.
+6. **Importar y compilar de forma desatendida** → importar con `import_modules` y compilar el binario con `compile_binary` (`apply:false` y luego `apply:true`, per `dysflow-usage`), sin pedir al usuario que compile manualmente en Access.
+7. **Correr runner** → ejecutar `test_vba` (per `dysflow-usage`) con `tests/tests.vba.json` bajo el modal watcher. Si `compile_binary` o `test_vba` devuelve `VBA_COMPILE_ERROR`, corregir en `src/`, reimportar y reintentar automáticamente. Smoke solo si se tocan agregadores.
 8. **Analizar y refactorizar** — ver Decision Gates para las ramas compile-error vs assertion-fail.
 
 Implementación detallada y comandos en `assets/tdd-loop.md`.
@@ -156,7 +156,7 @@ Return an object with the following keys:
 | `tests_run` | number | Count of atoms executed in the validation step (per `dysflow-usage`). |
 | `tests_passed` | number | Count of atoms that returned `ok:true` (per `dysflow-usage`). |
 | `manifest_updated` | boolean | Whether `tests/tests.vba.<feature>.json` was updated before the run. |
-| `human_compile_confirmed` | boolean | True only if user reported Debug → Compile OK before invoking the test runner. |
+| `binary_compiled` | boolean | True when `compile_binary` (`compiled:true`) or `test_vba` sandbox compilation succeeded unattended. |
 | `warnings` | string[] | Non-blocking issues (MCP timeouts, allowlist drift, smoke-skipped aggregators). |
 | `next_recommended` | `"red" \| "green" \| "refactor" \| "commit" \| "none"` | Next phase in the loop or commit gate. |
 
@@ -166,7 +166,7 @@ Return an object with the following keys:
 |---|---|
 | Production code written before the atom | Reverse the order: red atom in `Test_<Feature>.bas` first, then `<Feature>.bas`. |
 | Manifest not updated after a new test | Add `{name, procedure, expect, tags}` to `tests/tests.vba.<feature>.json` before invoking the test runner. |
-| Test runner invoked against a non-compiled binary | Stop, ask the human to run Debug → Compile in Access, then retry. |
+| Asking the human to compile manually in Access after `import_modules` | Run `compile_binary` (`apply:false` then `apply:true`) and `test_vba` unattended; fix any `VBA_COMPILE_ERROR` in `src/` and retry automatically. |
 | `.dysflow/project.json` allowlist mutated to add new tests | Tests live in `tests/*.json` manifests; the allowlist is a runtime gate, not a test registry. |
 
 ---
