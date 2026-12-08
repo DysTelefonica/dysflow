@@ -34,7 +34,7 @@ dysflow es la verdad del binario (.accdb real); codegraph es la verdad del grafo
 
 HR-1. `plan` NO escribe al binario ni al source (read-only puro).
 HR-2. `apply` requiere opt-in explícito y re-ejecuta el plan primero (race protection: si el source cambió desde el plan → abortar con `SOURCE_CHANGED`).
-HR-3. Nunca renombrar sobre un binario que no compila: el **humano debe compilar** en Access (Debug ▸ Compile) antes de `apply`. → See `dysflow-usage` skill for current compile contract.
+HR-3. Nunca renombrar sobre un binario que no compila: verificar o compilar de forma desatendida con `compile_binary` (`apply:false` → `apply:true`) antes de `apply`. → Ver `dysflow-usage` para el contrato actual de `compile_binary`.
 HR-4. Colisión de `new_name` en el mismo scope → hard-fail `NAME_COLLISION`; ambigüedad (overloads) → hard-fail `PROCEDURE_AMBIGUOUS` y pedir `module_qualifier`.
 HR-5. Punto ciego conocido: referencias late-bound `CallByName obj, "Proc", VbMethod` (string-based) NO aparecen en codegraph ni en find_references. Grep manual obligatorio por `"symbol_name"` entre comillas en `.bas`/`.cls` antes de declarar el plan completo.
 
@@ -63,10 +63,10 @@ HR-5. Punto ciego conocido: referencias late-bound `CallByName obj, "Proc", VbMe
 ### Modo `apply`
 
 1. Re-ejecutar plan completo (pasos 1-6).
-2. Pre-flight: **humano compiló** en Access (Debug ▸ Compile) OK; símbolo aún existe; sin colisión nueva; source idéntico al del plan. → See `dysflow-usage` skill for current compile / verify contract.
+2. Pre-flight: `compile_binary` OK (`currentlyCompiled:true` o `compiled:true`); símbolo aún existe; sin colisión nueva; source idéntico al del plan. → Ver `dysflow-usage` para el contrato actual de `compile_binary` / `verify_code`.
 3. Editar los archivos del source tree según `impact_entries`.
 4. `lint_module` sobre cada módulo editado; `import_modules` de los módulos cambiados. Si el rename toca un control/form declarado en un módulo con `DoCmd.OpenForm` OpenArgs literals, agregar la rule `openargs-contract-mismatch` (v2.19.0+) al gate — un rename de control puede romper silenciosamente el contract que el consumer parser esperaba.
-5. Post-flight: humano compiló en Access (Debug ▸ Compile) + `verify_code` (round-trip binario=source). Reindexar codegraph (`codegraph sync`). → See `dysflow-usage` skill for current compile contract.
+5. Post-flight: `compile_binary` (`apply:false` → `apply:true`) + `verify_code` (round-trip binario=source). Reindexar codegraph (`codegraph sync`). → Ver `dysflow-usage` para el contrato actual de `compile_binary`.
 6. Emitir `apply_result_json` con `changed/skipped/errors`.
 
 ## Output Contract

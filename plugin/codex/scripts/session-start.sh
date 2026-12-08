@@ -21,7 +21,7 @@ First calls:
   4. destructive tools: implements_check + confirmedRequiresConfirmation: true after the human approves (HR-2)
   5. verify_code after a sync; gate on actionableOk (HR-15)
 
-TDD (HR-1): RED runs without a compile; the human compiles once before GREEN.
+TDD (HR-1): RED runs without compile_binary; compile unattended with compile_binary + test_vba for GREEN.
 NEVER: dryRun: true, kill MSACCESS by name, write to production.
 Full hard rules: skills/dysflow-arnes/SKILL.md
 EOF

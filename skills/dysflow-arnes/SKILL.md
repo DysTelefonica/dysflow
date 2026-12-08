@@ -4,9 +4,9 @@ description: "Trigger: MUST-LOAD for any AI agent touching dysflow artifacts (.d
 license: Apache-2.0
 metadata:
   author: "Andrés Román"
-  version: "2.0.0"
+  version: "2.1.0"
   status: active
-  last_verified: "2026-10-25"
+  last_verified: "2026-12-08"
   last_dysflow_version: "4.7.5"
   requires: "dysflow MCP >= 4.4, dysflow-usage skill"
   managed_by: "dysflow install / dysflow upgrade (shipped with the runtime)"
@@ -25,7 +25,7 @@ wins over any document; if they disagree, follow the runtime and report the drif
 Bootstrap first is the only mandatory pre-call step: a closed gate answers with a
 typed error. Rule numbers are stable; HR-4 is retired.
 
-- **HR-1 — The human compiles once, before GREEN.** Run the RED test without asking for a compile; a RED counts only when it fails on the expected assertion, never on a compile error or a procedure that was not found. After the implementation is imported, ask the human to compile in Access once and wait for confirmation before the GREEN run. Dysflow never compiles the user's binary; the only exception is the temporary sandbox copy `test_vba` compiles before running tests. `humanCompilePending` is a reminder: no tool refuses a call because of it. Do not trust `humanCompilePending:false` when its scope is `no-project-in-scope`.
+- **HR-1 — Compile and test unattended; never compile the user's binary in place.** Run the RED test without compiling the binary first; a RED counts only when it fails on the expected assertion, never on a compile error or a procedure that was not found. After importing the implementation, compile the binary unattended with `compile_binary` (verified temporary copy under the modal watcher plus a pre-compile backup before replacement) and run `test_vba` (which also compiles its temporary sandbox copy under the watcher) for GREEN — never ask the human to compile in Access, and never compile the user's `.accdb` in place. When `compile_binary` or `test_vba` reports `VBA_COMPILE_ERROR`, fix the module in `src/`, re-import, and rerun unattended. `humanCompilePending` is an informational save-only persistence indicator (cleared by `compile_binary` or a clean `verify_code`), never a gate. Do not trust `humanCompilePending:false` when its scope is `no-project-in-scope`.
 - **HR-2 — Confirm destructive operations.** Pass `implements_check` and `confirmedRequiresConfirmation:true` only after the human approves the risk. Never kill `MSACCESS.EXE` by name; clean up through `list_access_operations` and the dysflow cleanup tools.
 - **HR-3 — Never write to a production backend.** Test data goes only through `m_TestingMode=True`. If the sandbox is unreachable, report "TESTS BLOCKED" and do not touch data.
 - **HR-5 — The runtime is the source of truth.** Re-read `bootstrap`, `schema({view:"index"})` and the needed `describe_tool` block before a non-trivial sequence; expand `get_capabilities({view:"compact"})` only for the fields you need. Never memorize names, defaults or codes.
@@ -39,7 +39,7 @@ typed error. Rule numbers are stable; HR-4 is retired.
 - **HR-13 — Parse envelopes defensively.** Require `schemaVersion: "dysflow.result/v1"`, parse a string once, and prefer `structuredContent` first; use `content[0].text` only when it contains the complete payload. Never audit a bounded summary as the contract.
 - **HR-14 — Empty `.form.txt` bindings are not a bug.** The unattended form assigns them in `Form_Open`/`Form_Load` of the `.cls`; trace it through `map_form_behavior`, never by reading the `.form.txt`.
 - **HR-15 — Gate `verify_code` on `actionableOk`.** Read `recommendedAction`. The aggregate counts never identify modules: use one `diagnostic:true` call and read `actionableDifferent[]` / `nonActionableDifferent[]`. One form can produce entries for `.cls` and `.form.txt`, classified separately.
-- **HR-16 — Keep the gate order.** Write gate, then procedure gate. A lower gate's refusal is never the cause of a higher one. The human compile is a team convention, not a runtime gate (HR-1).
+- **HR-16 — Keep the gate order.** Write gate, then procedure gate. A lower gate's refusal is never the cause of a higher one; `humanCompilePending` is never a gate (HR-1).
 - **HR-17 — Reconcile with fresh evidence.** Compare `.form.txt` with `.form.txt` and `.cls` with `.cls`, never database hashes. `manual_merge` never picks a winner.
-dysflow harness v2.0.0 · requires dysflow MCP >= 4.4 · Apache-2.0
+dysflow harness v2.1.0 · requires dysflow MCP >= 4.4 · Apache-2.0
 <!-- /dysflow:arnés -->

@@ -56,7 +56,7 @@ describe("test_vba reports a sandbox compile failure as VBA_COMPILE_ERROR (#1911
     expect(result.error.message).toMatch(/does not compile/);
     const details = (result.error.details ?? {}) as Record<string, unknown>;
     expect(details.firstError).toMatchObject({ module: "modBroken" });
-    expect(result.error.remediation).toMatch(/Debug > Compile/);
+    expect(result.error.remediation).toMatch(/compile_binary/);
   });
 
   it("keeps the envelope usable when Access does not name the module", async () => {

@@ -42,6 +42,6 @@ describe("core and adapters architecture doc", () => {
     expect(architecture).toContain("src/core/services/vba-import-orchestration.ts");
     expect(architecture).toContain("RunCommand(280)");
     expect(api).toContain("post-import save failure is returned as a warning");
-    expect(api).toContain("the human compiles in Access before testing");
+    expect(api).toContain("Import never compiles in place; run `compile_binary`");
   });
 });

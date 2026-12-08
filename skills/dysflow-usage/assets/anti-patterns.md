@@ -22,17 +22,17 @@
 | `drop_table({apply:true})` | Confirm the table is disposable test data or backed up, then add `implements_check:"drop_table_precheck", confirmedRequiresConfirmation:true`. |
 | `teardown_fixture({apply:true})` | Confirm the creating test atom completed and the bounded predicate is correct, then add `implements_check:"teardown_fixture_precheck", confirmedRequiresConfirmation:true`. |
 
-`apply:false` remains the non-mutating planning path and needs no second confirmation. Do not add this gate to reversible bulk sync, registry cleanup, or human-compile-gated VBA execution.
+`apply:false` remains the non-mutating planning path and needs no second confirmation. Do not add this gate to reversible bulk sync, registry cleanup, or `compile_binary` / `test_vba`.
 
-## Human-compile workflow mistakes
+## Compilation workflow mistakes
 
 | Symptom | Fix |
 |---|---|
-| Calling `compile_vba` directly | NEVER. Compile lives outside dysflow's surface. HR-1 of `dysflow-arnes`. |
-| Passing `compile:true` on `import_modules` / `import_all` | Remove the flag. Route through the HR-1 loop: import the test -> RED `test_vba` with no compile -> import the implementation -> ask the human to Debug -> Compile VBA Project once -> wait for "ya esta" -> GREEN `test_vba`. |
-| Asking for a compile before a RED run, or reading `humanCompilePending === true` as a block | Run the RED test without a compile. `humanCompilePending` only adds `humanCompileReminder` to results; no tool refuses a call because of it. Ask for the compile once, before GREEN (HR-1 of `dysflow-arnes`). |
-| Counting a RED that failed on a compile error or a procedure that was not found | Not a RED. A RED counts only when it fails on the expected assertion. Fix the source or the import, then rerun. |
-| Treating `test_vba` / `run_vba` "all green" as TDD-green without both user-confirmed compile AND all-green test result | Report both: a GREEN counts only after the human confirmed the compile. Exception: a RED run needs no compile confirmation (HR-1 of `dysflow-arnes`). |
+| Calling `compile_vba` directly | NEVER. `compile_vba` was removed because it compiled the user's `.accdb` in place. Use `compile_binary({cwd, apply:false})` then `compile_binary({cwd, apply:true})` (verified temporary copy + pre-compile backup). HR-1 of `dysflow-arnes`. |
+| Passing `compile:true` on `import_modules` / `import_all` | Remove the flag. Route through the unattended HR-1 loop: import the test -> RED `test_vba` without `compile_binary` -> import the implementation -> `compile_binary` (`apply:false` then `apply:true`) -> GREEN `test_vba`. |
+| Asking the human to compile in Access (`Debug > Compile`), compiling before a RED run, or reading `humanCompilePending === true` as a block | Never ask the human to compile in Access. Run the RED test without `compile_binary`, and after importing the implementation run `compile_binary` + `test_vba` unattended. `humanCompilePending` only adds `humanCompileReminder` to results; no tool refuses a call because of it (HR-1 of `dysflow-arnes`). |
+| Counting a RED that failed on `VBA_COMPILE_ERROR` or a procedure that was not found | Not a RED. A RED counts only when it fails on the expected assertion. Fix the source or the import, then rerun. |
+| Calling `run_vba` right after `import_modules` without `compile_binary` | `run_vba` opens the real binary directly; run `compile_binary` (`apply:false` then `apply:true`) after `import_modules` so the binary's p-code is compiled before `run_vba` (HR-1 of `dysflow-arnes`). |
 
 ## Caching runtime state across sessions
 
@@ -89,8 +89,8 @@
 | Symptom | Fix |
 |---|---|
 | Adding test names to `.dysflow/project.json` allowlist on each fix | Remove; test definitions live in `tests/*.json` only. HR-6 of `dysflow-arnes`. AP-6. |
-| Treating a successful plan as agreement with apply for the same input | Verify plan succeeds with `moduleName` / `procedureName` populated before `apply:true`. If plan OK but apply returns `PROCEDURE_NOT_FOUND` or `PROCEDURE_NOT_CALLABLE`, force a manual VBE recompile and retry (HR-7 of `dysflow-arnes`). |
-| Recompiling again after a `Debug → Compile` that reported no errors did not change the outcome | Stop. A recompile that changed nothing is evidence the p-code is already current. On a runtime with #1681, expect `VBA_RUNTIME_ERROR` and read `error.details.vbaMessage` — the procedure ran and raised. On an older runtime this arrives as `PROCEDURE_NOT_CALLABLE`; inspect `error.details.runnerMessage` for the real VBA error instead of recompiling a third time. |
+| Treating a successful plan as agreement with apply for the same input | Verify plan succeeds with `moduleName` / `procedureName` populated before `apply:true`. If plan OK but apply returns `PROCEDURE_NOT_FOUND` or `PROCEDURE_NOT_CALLABLE`, run `compile_binary` (`apply:false` then `apply:true`) once and retry. |
+| Recompiling again after a clean `compile_binary` (`compiled:true`) did not change the outcome | Stop. A recompile that changed nothing is evidence the p-code is already current. On a runtime with #1681, expect `VBA_RUNTIME_ERROR` and read `error.details.vbaMessage` — the procedure ran and raised. On an older runtime this arrives as `PROCEDURE_NOT_CALLABLE`; inspect `error.details.runnerMessage` for the real VBA error instead of recompiling again. |
 | Calling `run_vba` with bare `procedureName` and expecting plan/apply to agree | `procedureName` is parsed as `<module>.<procedure>` once and threaded through both paths. AP of `dysflow-usage` §6 row "Calling `run_vba` expecting plan/apply to agree". |
 | Use the canonical `apply:false -> review -> apply:true` flow, then call the `apply` path with `dryRunWithPreflight:true` if your tool supports it | The `dryRunWithPreflight` flag in `sharedBlockSupport` is a tool-level capability. Honor it where present. |
 
@@ -106,10 +106,10 @@
 
 | Symptom | Fix |
 |---|---|
-| Calling `run_vba` and getting `PROCEDURE_NOT_FOUND` after a successful plan with the same `procedureName` | Force manual recompile in Access VBE (Debug -> Compile). The binary's compiled p-code is stale; do NOT chase a phantom import issue. AP of `dysflow-usage` §6. |
+| Calling `run_vba` and getting `PROCEDURE_NOT_FOUND` after a successful plan with the same `procedureName` | Run `compile_binary` (`apply:false` then `apply:true`) and retry. The binary's compiled p-code is stale; do NOT chase a phantom import issue. |
 | Reading every `PROCEDURE_NOT_CALLABLE` as stale p-code and recompiling again | Read `error.remediation` first. dysflow derives it from the source preflight (#1787) and will tell you when the qualifier, not the p-code, is the suspect. Recompiling cannot fix an unresolvable qualifier, and that loop does not terminate. |
 | Calling `run_vba` and getting `RUNNER_FAILED` whose message matches `Excepcion al llamar a "Run"` | The reclassifier at `src/core/services/vba-service.ts::reclassifyRunnerFailure` missed it. File a dysflow bug with the payload + runner log. |
-| Claiming "TDD-green" without BOTH user-confirmed compile AND all-green `test_vba` result | Report both; HR-1 of `dysflow-arnes`. The compile confirmation applies to GREEN only: a RED run needs none, and it counts when it fails on the expected assertion. |
+| Stopping after `import_modules` to ask the human to run `Debug > Compile` | Run `compile_binary` (`apply:false` then `apply:true`) and `test_vba` unattended; HR-1 of `dysflow-arnes`. When `VBA_COMPILE_ERROR` is returned, fix the module in `src/`, re-import, and retry automatically. |
 
 ## Project-config migration mistakes
 

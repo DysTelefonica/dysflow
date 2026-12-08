@@ -86,7 +86,7 @@ After that pull request merges, resume the prepared version with
 | It is not | Use this boundary |
 | --- | --- |
 | A full Access UI replacement | Access stays the editor and the compiler. |
-| A compiler | `compile_vba` was removed in v1.19.0; the human compiles. See [Absent by design](./docs/architecture/absent-by-design.md). |
+| An in-place compiler | `compile_vba` was removed in v1.19.0; `compile_binary` compiles only through a verified temporary copy and pre-compile backup. See [Absent by design](./docs/architecture/absent-by-design.md). |
 | A tool for arbitrary system-level process management | Only PID-verified Access orphans are reaped, and only after an explicit `confirmPid`. |
 | A web-hosted service | The HTTP adapter binds to `127.0.0.1` and starts writes-disabled. |
 

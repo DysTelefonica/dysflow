@@ -31,8 +31,9 @@ First calls:
   4. destructive tools: implements_check + confirmedRequiresConfirmation: true after the human approves (HR-2)
   5. verify_code after a sync; gate on actionableOk (HR-15)
 
-TDD (HR-1): run RED without asking for a compile; ask the human to compile once
-before GREEN. test_vba compiles only its temporary sandbox copy.
+TDD (HR-1): run RED without compile_binary; after importing the implementation, compile
+unattended with compile_binary (verified copy + backup) and run test_vba for GREEN.
+Never ask the human to compile in Access and never compile the .accdb in place.
 NEVER: kill MSACCESS by name (HR-2). NEVER: write to a production backend (HR-3).
 
 Full hard rules: skills/dysflow-arnes/SKILL.md (facts: skills/dysflow-usage/SKILL.md)

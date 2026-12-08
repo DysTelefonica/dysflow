@@ -20,7 +20,7 @@ cat <<'EOF'
 
 Reminders (full rules in skills/dysflow-arnes/SKILL.md):
   - bootstrap({cwd}) first; humanCompilePending is a reminder, never a block (HR-1)
-  - RED runs without a compile; the human compiles once before GREEN (HR-1)
+  - RED runs without compile_binary; compile unattended with compile_binary + test_vba for GREEN (HR-1)
   - NEVER: dryRun: true, kill MSACCESS by name, write to production
   - apply: false for plan; apply: true for commit
   - confirmedRequiresConfirmation: true only after the human approves (HR-2)

@@ -483,7 +483,7 @@ const CANONICAL_ERROR_REMEDIATION: Readonly<Record<string, string>> = {
   // matches the source on disk. Without this distinction, agents would
   // chase a phantom import issue when the real fix is a VBE recompile.
   PROCEDURE_NOT_CALLABLE:
-    "Recompile in Access VBE (Debug → Compile) so the binary's compiled p-code matches the on-disk source, then retry.",
+    "Recompile the binary with compile_binary (apply:false then apply:true) so its compiled p-code matches the on-disk source, then retry.",
   // #1681 — the opposite case to PROCEDURE_NOT_CALLABLE: the procedure was
   // invoked and ran, then raised. Recompiling cannot change the outcome, so
   // the remediation points at the raised message instead. Before this code
@@ -498,7 +498,7 @@ const CANONICAL_ERROR_REMEDIATION: Readonly<Record<string, string>> = {
   // #1911 — test_vba compiles its temporary sandbox copy before running any
   // test; this is the only producer. No test ran, so the fix is in the source.
   VBA_COMPILE_ERROR:
-    "No test was run: the VBA project does not compile. Fix the module named in details.firstError.module (when present), import it, have the human compile in Access (Debug > Compile), then rerun test_vba.",
+    "Compilation failed on the temporary copy (the original binary was not modified). Fix the module named in details.firstError.module (when present) in src/, import it with import_modules, then rerun compile_binary or test_vba unattended.",
   // #2051 — test_vba's modal watcher found a dialog blocking the sandbox run, or no
   // progress for stallTimeoutMs. details.dialog / details.currentTest name the cause.
   VBA_RUNTIME_ERROR_DIALOG:

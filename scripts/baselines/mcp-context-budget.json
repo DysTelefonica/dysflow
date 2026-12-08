@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "runtime": {
     "version": "4.7.5",
-    "commit": "46a376988f021ab947071553638f269d7d0447cc",
+    "commit": "42f135b51afff6ef59772262cbca6e381f694a74",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 73,
@@ -16,28 +16,28 @@
       "wireBytes": 3807
     },
     "getCapabilities": {
-      "logicalBytes": 63239,
-      "wireBytes": 64244
+      "logicalBytes": 63329,
+      "wireBytes": 64334
     },
     "getCapabilitiesCompact": {
-      "logicalBytes": 50219,
-      "wireBytes": 51054
+      "logicalBytes": 50269,
+      "wireBytes": 51104
     },
     "schemaFull": {
-      "logicalBytes": 844968,
-      "wireBytes": 853390
+      "logicalBytes": 845118,
+      "wireBytes": 853540
     },
     "schemaCompact": {
-      "logicalBytes": 122517,
-      "wireBytes": 130868
+      "logicalBytes": 122717,
+      "wireBytes": 131068
     },
     "schemaIndex": {
       "logicalBytes": 3732,
       "wireBytes": 12189
     },
     "describeTool": {
-      "logicalBytes": 766581,
-      "wireBytes": 2200986
+      "logicalBytes": 766731,
+      "wireBytes": 2201286
     },
     "describeToolSelected": {
       "logicalBytes": 185811,
@@ -205,156 +205,156 @@
       {
         "name": "import_modules",
         "logicalBytes": 26250,
-        "share": 0.034243
+        "share": 0.034236
       },
       {
         "name": "sync_binary",
         "logicalBytes": 26016,
-        "share": 0.033938
+        "share": 0.033931
       },
       {
         "name": "export_modules",
         "logicalBytes": 24152,
-        "share": 0.031506
+        "share": 0.0315
       },
       {
         "name": "test_vba",
-        "logicalBytes": 18454,
-        "share": 0.024073
+        "logicalBytes": 18604,
+        "share": 0.024264
       },
       {
         "name": "lint_module",
         "logicalBytes": 18093,
-        "share": 0.023602
+        "share": 0.023598
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 17960,
-        "share": 0.023429
+        "share": 0.023424
       },
       {
         "name": "export_all",
         "logicalBytes": 17943,
-        "share": 0.023407
+        "share": 0.023402
       },
       {
         "name": "verify_code",
         "logicalBytes": 17066,
-        "share": 0.022262
+        "share": 0.022258
       },
       {
         "name": "import_all",
         "logicalBytes": 15905,
-        "share": 0.020748
+        "share": 0.020744
       },
       {
         "name": "form_distribute_controls",
         "logicalBytes": 15462,
-        "share": 0.02017
+        "share": 0.020166
       }
     ],
     "schemaFull": [
       {
         "name": "sync_binary",
         "logicalBytes": 19033,
-        "share": 0.022529
+        "share": 0.022525
       },
       {
         "name": "import_modules",
         "logicalBytes": 18745,
-        "share": 0.022188
+        "share": 0.022184
       },
       {
         "name": "export_modules",
         "logicalBytes": 17490,
-        "share": 0.020702
+        "share": 0.020699
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 14073,
-        "share": 0.016658
+        "share": 0.016655
       },
       {
         "name": "test_vba",
-        "logicalBytes": 13711,
-        "share": 0.016229
+        "logicalBytes": 13861,
+        "share": 0.016404
       },
       {
         "name": "form_set_property",
         "logicalBytes": 13395,
-        "share": 0.015855
+        "share": 0.015852
       },
       {
         "name": "lint_module",
         "logicalBytes": 13165,
-        "share": 0.015583
+        "share": 0.01558
       },
       {
         "name": "export_all",
         "logicalBytes": 13137,
-        "share": 0.01555
+        "share": 0.015547
       },
       {
         "name": "form_duplicate_control",
         "logicalBytes": 13061,
-        "share": 0.01546
+        "share": 0.015457
       },
       {
         "name": "relink_directory",
         "logicalBytes": 12977,
-        "share": 0.01536
+        "share": 0.015358
       }
     ],
     "schemaCompact": [
       {
         "name": "verify_code",
         "logicalBytes": 1778,
-        "share": 0.014528
+        "share": 0.014505
       },
       {
         "name": "vba_orphan_audit",
         "logicalBytes": 1644,
-        "share": 0.013433
+        "share": 0.013412
       },
       {
         "name": "bootstrap",
         "logicalBytes": 1592,
-        "share": 0.013009
+        "share": 0.012987
       },
       {
         "name": "migrate_project_config",
         "logicalBytes": 1584,
-        "share": 0.012943
+        "share": 0.012922
       },
       {
         "name": "access_force_cleanup_orphaned",
         "logicalBytes": 1569,
-        "share": 0.012821
+        "share": 0.0128
       },
       {
         "name": "clean_stale_markers",
         "logicalBytes": 1567,
-        "share": 0.012804
+        "share": 0.012783
       },
       {
         "name": "import_modules",
         "logicalBytes": 1562,
-        "share": 0.012763
+        "share": 0.012743
       },
       {
         "name": "export_modules",
         "logicalBytes": 1537,
-        "share": 0.012559
+        "share": 0.012539
       },
       {
         "name": "sync_binary",
         "logicalBytes": 1463,
-        "share": 0.011954
+        "share": 0.011935
       },
       {
         "name": "exec_sql",
         "logicalBytes": 1448,
-        "share": 0.011832
+        "share": 0.011813
       }
     ],
     "schemaIndex": [
@@ -420,7 +420,7 @@
   "baseline": {
     "generatedFrom": {
       "version": "4.7.5",
-      "commit": "46a376988f021ab947071553638f269d7d0447cc",
+      "commit": "42f135b51afff6ef59772262cbca6e381f694a74",
       "runtimePath": "dist/cli/index.js"
     }
   }

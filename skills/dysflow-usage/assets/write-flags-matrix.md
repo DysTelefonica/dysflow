@@ -42,7 +42,7 @@
 
 | Tool | Default behavior | Legacy aliases | Risk class | Notes |
 |---|---|---|---|---|
-| `test_vba` | `plan` | `[]` | `critical-write` | Executes the validated test manifest on a temporary copy of the frontend (see `references/test-runs.md`). `humanCompilePending` only adds a reminder and never refuses the call; RED runs without a compile, GREEN after the human compiles once (HR-1 of `dysflow-arnes`). `apply:true` commits and runs; `apply:false` is the documented opt-out when `capabilities.procedures.strictMode: true` is set and `allowedProcedures` is empty. Without `strictMode` the procedure gate refuses nothing. |
+| `test_vba` | `plan` | `[]` | `critical-write` | Executes the validated test manifest unattended on a temporary copy of the frontend under the modal watcher (see `references/test-runs.md`). `humanCompilePending` only adds an informational reminder and never refuses the call; RED runs without `compile_binary`, GREEN runs unattended after `import_modules` and `compile_binary` (HR-1 of `dysflow-arnes`). `apply:true` commits and runs; `apply:false` is the documented opt-out when `capabilities.procedures.strictMode: true` is set and `allowedProcedures` is empty. Without `strictMode` the procedure gate refuses nothing. |
 
 > **`test_vba` detach (#1993):** `detach:true` with `apply:true` starts the run in its own process and returns `{ operationId, testsPlanned, status: "running" }` at once; `get_test_run` reads it. `detach:true` without `apply:true` stays a plan (`willDetach: true`). While a detached run holds an `accessPath`, another detached run or a synchronous apply on it is refused with `TEST_RUN_ALREADY_ACTIVE`.
 

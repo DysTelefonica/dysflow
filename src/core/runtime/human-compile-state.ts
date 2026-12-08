@@ -67,7 +67,7 @@ export type HumanCompileState = {
  * placeholder is substituted at call time by the reminder emitter.
  */
 export const HUMAN_COMPILE_REMINDER_TEXT =
-  "Dysflow did not compile this project. The human must compile it in Access (Debug ▸ Compile) before any test run. Last save-only persistence: <ISO timestamp> via RunCommand(280).";
+  "Dysflow saved modules without compiling in place. Run compile_binary (apply:false then apply:true) to compile the binary through a verified copy and backup before run_vba or delivery (test_vba compiles its own sandbox copy). Last save-only persistence: <ISO timestamp> via RunCommand(280).";
 
 // Module-level state map. Keyed by absolute `accessPath` (the front-end .accdb
 // path resolved through .dysflow/project.json). The map is process-local — there

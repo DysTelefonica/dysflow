@@ -41,7 +41,7 @@
   },
   "composition_patterns": {
     "path": "assets/examples/composition-patterns.md",
-    "sha256": "3197aa15d1276e87a08baf41c9950d0c5337c65607c5da6fa9e8293f0e7c5a72",
+    "sha256": "cc94b7f2e3cff185f6351022e468b8d394d9fd946ff76481472b0b011a79d15f",
     "needs_human_content": false
   },
   "copy_form_ui_pattern": {
@@ -51,7 +51,7 @@
   },
   "create_form_from_template": {
     "path": "assets/examples/create-form-from-template.md",
-    "sha256": "358822ee44a86e399e0092e2d8cddb16b21f4e55cfdd56f038d8307f71d1e907",
+    "sha256": "c2815cc13f1d87dce72aad320b620dcc46a896863bf3ce53bfee1842975c036f",
     "needs_human_content": false
   },
   "describe_tool": {
@@ -131,7 +131,7 @@
   },
   "import_modules": {
     "path": "assets/examples/import-modules.md",
-    "sha256": "4a092435a7fdac61bc60b277fbd080575cc4af9f7f24d698a487cdb464979846",
+    "sha256": "1386fe79a5425d020ad0a0ced4b12f886ea7e99c3875d4fe327c36913a8141f0",
     "needs_human_content": false
   },
   "link_tables": {
@@ -171,7 +171,7 @@
   },
   "preflight_checklist": {
     "path": "assets/examples/preflight-checklist.md",
-    "sha256": "636e0427eca6913f67d93be309d7a67739315aecd9fc218417256ce5519e3701",
+    "sha256": "72430c5257027c0c0f6e2183952d813b933ef3cec341ec451d521927cbf3618d",
     "needs_human_content": false
   },
   "query_execute": {
@@ -201,7 +201,7 @@
   },
   "run_vba": {
     "path": "assets/examples/run-vba.md",
-    "sha256": "aa8b6106a15d6c4c33bdcb3593f88a3d633232165f9f205d27d1068c2a893907",
+    "sha256": "eaf9cb099e11c344a1ed98e4271d17e114b8e18f92016daef721be30d15343de",
     "needs_human_content": false
   },
   "schema": {

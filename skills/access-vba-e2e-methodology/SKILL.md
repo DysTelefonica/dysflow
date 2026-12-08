@@ -49,10 +49,10 @@ HR-13. **Tier forms deliberately — not every form earns the full refactor.** C
 
 | Change scope | Who compiles | Then |
 |---|---|---|
-| **Module-only** (`.bas`: helpers, tests, services) | **Humano** compila en Access (Debug → Compile) | Agente corre el runner de tests (current: `test_vba`, per `dysflow-usage`) después del compile humano |
-| **Touches forms** (`.cls` behavior, `.form.txt`) | **User**, manually (Debug → Compile) | Agent waits for "OK", then corre el runner de tests (per `dysflow-usage`) |
+| **Module-only** (`.bas` / `.cls` classes) | **Agente**, de forma desatendida con `compile_binary` (`apply:false` → `apply:true`) | Agente corre `test_vba` (per `dysflow-usage`) bajo el modal watcher sin pedir compile manual |
+| **Touches forms/reports** (`.cls` behavior, `.form.txt`) | **Agente**, de forma desatendida (`compile_binary` + `test_vba` con modal watcher) | Si `compile_binary` reporta `compiled:false, verified:false` (#543/#547), `test_vba` ejecuta bajo el modal watcher y captura cualquier `VBA_COMPILE_ERROR` automáticamente |
 
-- Nunca correr el test runner contra un binario no compilado. Para los nombres actuales de tools Dysflow y el contrato de compile humano, ver `dysflow-usage` skill.
+- No pedir al humano que compile en Access: el bucle `import_modules` → `compile_binary` → `test_vba` corre 100 % desatendido (ver `dysflow-usage` y `dysflow-arnes` HR-1).
 - Import and compile one `.bas` at a time, not in batches.
 - On a compile error, do not guess — follow the compile-error protocol in `references/helper-naming.md`.
 

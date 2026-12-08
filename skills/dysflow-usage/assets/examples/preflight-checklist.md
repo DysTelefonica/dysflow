@@ -36,10 +36,11 @@ happened" failure modes that account for most agent friction.
    must both be `true`. Either being `false` returns `MCP_WRITES_DISABLED`
    — fix the env, do not bypass.
 
-4. **RED needs no compile; GREEN does.** Run a RED `test_vba` with no
-   compile. Before the GREEN run, ask the user to compile in Access
-   (Debug > Compile) once. `humanCompilePending` is a reminder: the
-   runtime adds `humanCompileReminder` to results and refuses nothing.
+4. **RED runs without `compile_binary`; GREEN compiles unattended.** Run a RED
+   `test_vba` without `compile_binary`. After importing the implementation, run
+   `compile_binary` (`apply:false` then `apply:true`) and `test_vba` unattended
+   for GREEN — never ask the human to compile in Access. `humanCompilePending`
+   is informational: the runtime adds `humanCompileReminder` and refuses nothing.
 
 5. **The tool name is advertised.** Check `tools[toolName]` as well as the `toolsVisible` count. An unknown name returns `MCP_TOOL_NOT_FOUND`; do not invent aliases.
 6. **Input failures are classified.** `missingParam` means supply the named required field; `rejectedFlag(s)` plus `toolCommitFlag` means resolve conflicting write intent.
@@ -69,7 +70,7 @@ reader cannot reproduce it.
 | (1) adapterVersion < floor | Re-run `get_capabilities`; if still behind, ask user to restart the MCP client. Do NOT cite the newer floor in skill text. |
 | (2) dryRunDefault mismatch (or per-tool effective mismatch) | Verify against the read-back; pass the explicit commit flag; re-check on next call. In `developer` mode, the per-tool `effectiveDryRunDefault` is the source of truth. |
 | (3) writes disabled | Inspect `~/.config/opencode/opencode.json` `allowWrites` and `dysflow mcp --enable-writes` flag. Ask the human if the disablement was intentional. |
-| (4) GREEN run on an uncompiled import | ASK the user to compile once. Wait for "ya está", then run GREEN. |
+| (4) GREEN run or `run_vba` on an uncompiled import | Run `compile_binary` (`apply:false` then `apply:true`), then run GREEN `test_vba` or `run_vba`. |
 | (5) toolsVisible or tool-map drift | Re-snapshot, then update the citation or canonical tool name. |
 | (6) missingParam | Add the named required field from `describe_tool`; do not trial-and-error aliases. |
 

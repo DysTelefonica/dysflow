@@ -236,7 +236,7 @@ describe("#1787 — run_vba sends Access a resolvable procedure name", () => {
     if (result.ok) throw new Error("expected a failure envelope");
     // The prefix was stripped, so qualification is ruled out and the
     // p-code remediation is the correct one again.
-    expect(result.error.remediation).toMatch(/Recompile in Access VBE/i);
+    expect(result.error.remediation).toMatch(/compile_binary/i);
     expect(result.error.remediation).not.toMatch(/qualif/i);
   });
 
@@ -360,7 +360,7 @@ describe("#1787 round 2 — the remediation is decided by the preflight, not by 
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error("expected a failure envelope");
     // We stripped, so the qualifier is ruled out by construction.
-    expect(result.error.remediation).toMatch(/Recompile in Access VBE/i);
+    expect(result.error.remediation).toMatch(/compile_binary/i);
     expect(result.error.remediation).not.toMatch(/referenced database/i);
   });
 });

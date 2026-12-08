@@ -7,11 +7,8 @@ From observing the forms-thin-refactor session (which had timing errors). Keep m
 - **On starting a session** (after reading `AGENTS.md` + pre-flight A/B/C): one short message.
   > "He leído AGENTS.md y hecho el pre-flight. El proyecto tiene X forms con llamadas inter-form, Y átomos en `tests.vba.json`, y el binario está [sano/roto]. ¿Sigo con [epic]?"
 
-- **After `dysflow.import_modules` of a MODULE-ONLY change** (no forms): the agent compiles itself.
-  > "Importado [module]. Compilo en Access (Debug ▸ Compile) — antes `dysflow.compile_vba` (esa tool fue removida en v1.19.0). Confirmo con el humano. Corro `dysflow.test_vba testsPath=tests/tests.<area>.json`."
-
-- **After `dysflow.import_modules` of a change that TOUCHES FORMS**: hand off to the user.
-  > "Importado [module/form]. Como toca formularios, compilá en Access VBE (Debug → Compile) y decime 'OK' o pegá el error exacto."
+- **After `import_modules` (modules or forms)**: the agent compiles and tests unattended without pausing for human compilation.
+  > "Importado `[module/form]`, compilado de forma desatendida con `compile_binary` (copia verificada + backup) y ejecutando `test_vba` (`tests/tests.<area>.json`)."
 
 - **After `test_vba` returns green**: concrete numbers.
   > "25/25 átomos verdes. Sin regresiones en `tests.vba.json` (407/407). ¿Commit en `fix/<branch>` y push a `staging`?"
