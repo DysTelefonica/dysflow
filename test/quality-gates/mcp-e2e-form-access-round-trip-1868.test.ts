@@ -138,8 +138,8 @@ describe("form write tools — Access round-trip coverage (#1868)", () => {
   });
 
   it.each([
-    ["verify_code", { moduleNames: [FORM_ROUND_TRIP_MODULE], diagnostic: true, timeoutMs: 180000 }],
-    ["import_modules", { moduleNames: [FORM_ROUND_TRIP_MODULE], apply: true, timeoutMs: 180000 }],
+    ["verify_code", { moduleNames: [FORM_ROUND_TRIP_MODULE], diagnostic: true, timeoutMs: 240000 }],
+    ["import_modules", { moduleNames: [FORM_ROUND_TRIP_MODULE], apply: true, timeoutMs: 240000 }],
     [
       "export_modules",
       {
@@ -165,7 +165,7 @@ describe("form write tools — Access round-trip coverage (#1868)", () => {
         apply: true,
         implements_check: "delete_module_precheck",
         confirmedRequiresConfirmation: true,
-        timeoutMs: 180000,
+        timeoutMs: 240000,
       },
     ],
   ])("passes the live %s schema with the harness arguments", (tool, args) => {
@@ -287,12 +287,12 @@ describe("mcp-e2e.mjs wires the form Access round-trip (#1868)", () => {
     expect(block).toMatch(/for \(const scenario of FORM_ROUND_TRIP_SCENARIOS\)/);
     expect(block).toMatch(/apply: true/);
     expect(block).toMatch(
-      /record\(\s*"forms",\s*"verify_code:form-round-trip"[\s\S]*?diagnostic: true[\s\S]*?timeoutMs: 180000/,
+      /record\(\s*"forms",\s*"verify_code:form-round-trip"[\s\S]*?diagnostic: true[\s\S]*?timeoutMs: 240000/,
     );
     expect(block).toMatch(/writeFile\(formRoundTripPath, originalBytes\)/);
     expect(block).toContain('importFormRoundTrip("import_modules:form-round-trip-revert")');
     expect(block).toMatch(
-      /moduleNames: \[FORM_ROUND_TRIP_MODULE\], apply: true, timeoutMs: 180000/,
+      /moduleNames: \[FORM_ROUND_TRIP_MODULE\], apply: true, timeoutMs: 240000/,
     );
     expect(block).toContain("verify-reverted");
     expect(block).toContain("errors.txt");
