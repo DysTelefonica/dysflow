@@ -19,6 +19,7 @@ describe("dispatch-family executable result contracts — #1098", () => {
         ![
           "import_queries",
           "compact_repair",
+          "compile_binary",
           "relink_tables",
           "localize_backend_links",
           "relink_directory",
@@ -129,6 +130,31 @@ describe("dispatch-family executable result contracts — #1098", () => {
         targetPath: "C:/fixture.compact.accdb",
         backupPath: null,
         compacted: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("models compile_binary's real plan and apply payloads (#2053)", () => {
+    const contract = resultContractForDispatchTool("compile_binary");
+    expect(contract.kind).toBe("dataSchema");
+    if (contract.kind !== "dataSchema") return;
+
+    expect(
+      contract.schema.safeParse({
+        dryRun: true,
+        willExecute: false,
+        targetPath: "C:/fixture.accdb",
+        backupPath: "C:/fixture.pre-compile-20261208-100000000.accdb",
+        currentlyCompiled: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      contract.schema.safeParse({
+        dryRun: false,
+        compiled: true,
+        verified: true,
+        targetPath: "C:/fixture.accdb",
+        backupPath: "C:/fixture.pre-compile-20261208-100000000.accdb",
       }).success,
     ).toBe(true);
   });

@@ -279,6 +279,7 @@ const TIMEOUT_PHASE_BY_TOOL: Readonly<Record<string, string>> = {
   import_all: "import",
   import_modules: "import",
   compile_vba: "compile",
+  compile_binary: "compile",
   verify_code: "verify",
   link_tables: "link",
   relink_tables: "link",
@@ -299,11 +300,15 @@ const TIMEOUT_WRITE_TOOLS = new Set([
   "import_all",
   "delete_module",
   "compile_vba",
+  "compile_binary",
   "export_all",
   "export_modules",
   "fix_encoding",
   "generate_erd",
 ]);
+
+/** Full-project headless Access compilation + C# watcher boot needs >30s on cold Windows hosts. */
+const DEFAULT_COMPILE_BINARY_TIMEOUT_MS = 120_000;
 
 /**
  * Derives the lock file that MAY linger for an Access binary. This is a pure
@@ -774,7 +779,11 @@ export class VbaSyncAdapter implements VbaSyncPort {
     const password = this.accessPassword;
     const explicitTimeoutMs =
       typeof params.timeoutMs === "number" && params.timeoutMs > 0 ? params.timeoutMs : undefined;
-    const effectiveTimeoutMs = explicitTimeoutMs ?? target.data.timeoutMs;
+    const effectiveTimeoutMs =
+      explicitTimeoutMs ??
+      (toolName === "compile_binary"
+        ? Math.max(target.data.timeoutMs, DEFAULT_COMPILE_BINARY_TIMEOUT_MS)
+        : target.data.timeoutMs);
     const moduleNames = mapping.moduleNames(params);
     // moduleNamesProvided is the consumer-request signal that the upstream
     // caller actually wanted PowerShell to receive `-ModuleNamesJson`.
@@ -1024,7 +1033,10 @@ export class VbaSyncAdapter implements VbaSyncPort {
             remediation: VBA_MANAGER_TIMEOUT_REMEDIATION,
             details: {
               phase: deriveTimeoutPhase(toolName),
-              wasApply: TIMEOUT_WRITE_TOOLS.has(toolName) && params.dryRun !== true,
+              wasApply:
+                TIMEOUT_WRITE_TOOLS.has(toolName) &&
+                params.dryRun !== true &&
+                request.extra.readOnly !== true,
               operationTimeoutMs: effectiveTimeoutMs,
               durationMs: result.durationMs,
               // Orphaned Access PIDs dysflow reaped on this timeout — the

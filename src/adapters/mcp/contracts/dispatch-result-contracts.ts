@@ -131,6 +131,32 @@ const DELETE_MODULE_CONTRACT = defineResultContract({
     .loose(),
 });
 
+const COMPILE_BINARY_CONTRACT = defineResultContract({
+  description: "Binary compilation plan or verified copy-and-backup replacement result.",
+  modes: ["plan", "apply"],
+  schema: z.union([
+    z
+      .object({
+        dryRun: z.literal(true),
+        willExecute: z.literal(false),
+        targetPath: z.string(),
+        backupPath: z.string(),
+        currentlyCompiled: z.boolean(),
+      })
+      .loose(),
+    z
+      .object({
+        dryRun: z.literal(false),
+        compiled: z.boolean(),
+        verified: z.boolean().optional(),
+        targetPath: z.string(),
+        backupPath: z.string().nullable(),
+        reason: z.string().optional(),
+      })
+      .loose(),
+  ]),
+});
+
 const GENERATE_ERD_CONTRACT = defineResultContract({
   description: "Generated ERD Markdown file.",
   outputModes: ["file"],
@@ -414,6 +440,7 @@ export function resultContractForDispatchTool(
 ): AnyExecutableResultContract {
   if (name === "fix_encoding") return FIX_ENCODING_CONTRACT;
   if (name === "delete_module") return DELETE_MODULE_CONTRACT;
+  if (name === "compile_binary") return COMPILE_BINARY_CONTRACT;
   if (name === "generate_erd") return GENERATE_ERD_CONTRACT;
   if (name === "import_queries") return IMPORT_QUERIES_CONTRACT;
   if (name === "compact_repair") return COMPACT_REPAIR_CONTRACT;

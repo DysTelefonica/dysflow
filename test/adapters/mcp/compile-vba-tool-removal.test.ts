@@ -129,7 +129,7 @@ describe("feat-759-no-compile — compile_vba tool is removed end-to-end", () =>
     // #1321 worktree cache controls: 92 -> 94; #1993 get_test_run: 94 -> 95.
     expect(advertisedToolCount()).toBe(advertisedToolCount() - 0);
     // Pin the post-removal count explicitly. Update this to the matching
-    // value at the time of any future tool surface change.
-    expect(advertisedToolCount()).toBe(95);
+    // value at the time of any future tool surface change (#2053 adds compile_binary: 95 -> 96).
+    expect(advertisedToolCount()).toBe(96);
   });
 });

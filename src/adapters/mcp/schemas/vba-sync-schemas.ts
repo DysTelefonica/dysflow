@@ -1906,6 +1906,19 @@ export const VBA_SYNC_TOOL_SCHEMAS: Record<VbaSyncToolName, JsonObjectSchema> = 
       outputMode: SCHEMA_PROPS.outputMode,
     },
   },
+  compile_binary: {
+    type: "object",
+    additionalProperties: false,
+    description:
+      "Opt-in plan-first compilation of the configured Access binary through a verified temporary copy and pre-compile backup (#2053). Omit apply or pass apply:false to inspect targetPath, planned backupPath, and currentlyCompiled on a disposable copy without writing anything; pass apply:true to compile a temporary copy under the #2051 modal watcher, write <name>.pre-compile-<timestamp>.accdb, and atomically replace the original only when IsCompiled is true.",
+    properties: {
+      ...CTX_PROPS,
+      ...ACCESS_OVERRIDE,
+      ...STRICT_CTX,
+      ...WRITE_INTENT_BLOCK,
+      timeoutMs: SCHEMA_PROPS.timeoutMs,
+    },
+  },
   vba_orphan_audit: {
     type: "object",
     additionalProperties: false,

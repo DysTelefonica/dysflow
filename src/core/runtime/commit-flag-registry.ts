@@ -130,6 +130,7 @@ export const COMMIT_FLAG_REGISTRY: Readonly<Record<string, CommitFlagMetadata>> 
   catalog_add_control: { commitFlag: "apply", noWriteAlias: null, defaultBehavior: "plan" },
   generate_form: { commitFlag: "apply", noWriteAlias: null, defaultBehavior: "plan" },
   sync_binary: { commitFlag: "apply", noWriteAlias: null, defaultBehavior: "plan" },
+  compile_binary: { commitFlag: "apply", noWriteAlias: null, defaultBehavior: "plan" },
   apply_form_design_plan: { commitFlag: "apply", noWriteAlias: null, defaultBehavior: "plan" },
   run_vba: { commitFlag: "apply", noWriteAlias: null, defaultBehavior: "plan" },
   // Query maintenance writes.

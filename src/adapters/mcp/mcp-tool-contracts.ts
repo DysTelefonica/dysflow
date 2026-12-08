@@ -70,6 +70,11 @@ const generatedContracts = {
     ...contractFromGeneratedRoute("sync_binary"),
     summary: "Source/binary sync.",
   },
+  compile_binary: {
+    ...contractFromGeneratedRoute("compile_binary"),
+    summary:
+      "Opt-in plan-first binary compilation through a verified temporary copy under the modal watcher, with a pre-compile backup before replacement.",
+  },
 } as Record<GeneratedDispatchToolName, McpToolContract>;
 
 const aliasContracts: Record<AliasToolName, McpToolContract> = {

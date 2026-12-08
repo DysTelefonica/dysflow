@@ -33,7 +33,7 @@ bounded comparison of their remaining middle. A single inserted property or
 missing module identity therefore reports its real count and direction; large
 unresolved statement reorders remain conservatively actionable.
 
-**72 visible MCP tools by default · 95 callable · Windows / Node 26**
+**73 visible MCP tools by default · 96 callable · Windows / Node 26**
 
 All Access, VBA, schema, and form tools are first-class API. No compatibility tiers.
 

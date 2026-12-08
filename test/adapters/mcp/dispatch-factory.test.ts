@@ -140,6 +140,9 @@ describe("MCP_TOOL_ROUTES coverage (regression pin)", () => {
         // Issue #872 F1 + F2 — form_set_properties + form_duplicate_control
         // join the same family (atomic batch property updates + control
         // duplication; same applyGuardedFormWrite seam).
+        // Issue #2053 — compile_binary replaces the .accdb from a verified
+        // compiled temporary copy with a pre-compile backup when apply:true.
+        "compile_binary",
         "delete_module",
         "fix_encoding",
         "import_all",

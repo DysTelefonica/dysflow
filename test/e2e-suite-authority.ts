@@ -33,6 +33,7 @@ export const NIGHTLY_ACCESS_TESTS = [
   "test/e2e/import-modules-long-list.e2e.test.ts",
   "test/e2e/import-modules-regression.e2e.test.ts",
   "test/integration/access-relink-apply.test.ts",
+  "test/integration/compile-binary-2053.integration.test.ts",
   "test/integration/dysflow-access-runner-password.test.ts",
   "test/integration/form-ir-loadfromtext.test.ts",
   "test/integration/import-modules-headless.integration.test.ts",

@@ -5,6 +5,7 @@ import { resolveEffectiveDryRunInput } from "../../../src/adapters/mcp/write-exe
 const HISTORICAL_SERVICE_PLAN_TOOLS = [
   "apply_form_design_plan",
   "catalog_add_control",
+  "compile_binary",
   "create_form_from_template",
   "form_add_control",
   "form_align_controls",

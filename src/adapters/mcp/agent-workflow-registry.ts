@@ -174,6 +174,7 @@ export const PREFERRED_AGENT_WORKFLOWS: readonly PreferredAgentWorkflow[] = [
 ];
 
 const ADDITIONAL_PREFERRED_TOOLS = new Set([
+  "compile_binary",
   "form_set_properties",
   "form_align_controls",
   "form_distribute_controls",
@@ -282,6 +283,9 @@ const CURATED_PREFER_FOR: Readonly<Record<string, readonly string[]>> = {
   resolve_project: ["Resolve and verify the selected worktree project after bootstrap."],
   sync_binary: [
     "Run the preferred source-to-binary or binary-to-source verify, plan, apply, and re-verify workflow.",
+  ],
+  compile_binary: [
+    "Compile the configured Access binary safely through a verified temporary copy and pre-compile backup.",
   ],
   verify_code: ["Inspect source and binary drift without planning or applying a synchronization."],
   import_modules: [

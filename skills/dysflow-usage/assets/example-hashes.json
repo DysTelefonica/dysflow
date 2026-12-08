@@ -224,6 +224,11 @@
       "sha256": "a15dc7274d85003f09be39ad0b56739d534ac20bb1511dc35aeb3725742ce1b6",
       "needs_human_content": false
   },
+  "compile_binary": {
+    "path": "assets/examples/compile-binary.md",
+    "sha256": "e776e355c04b348adf1bd735b398e8e07dc927f267a576befd31352042f8e579",
+    "needs_human_content": false
+  },
   "test_vba": {
     "path": "assets/examples/test-vba.md",
     "sha256": "aed0433188970e86f918b40767b014161122da9eb97204d5902458404769d347",

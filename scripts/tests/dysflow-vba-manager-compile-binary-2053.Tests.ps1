@@ -56,13 +56,7 @@ BeforeAll {
     function Test-AccessDatabaseExclusiveAvailable {
         param([string]$AccessPath)
         $script:Observed.LockProbes += $AccessPath
-        if ($script:LockState.Locked) {
-            return [pscustomobject]@{
-                Available = $false
-                Message   = "Database '$AccessPath' is locked by machine 'DEVBOX', user 'alice'."
-            }
-        }
-        return [pscustomobject]@{ Available = $true; Message = "" }
+        return (-not [bool]$script:LockState.Locked)
     }
 
     function Open-AccessDatabase {

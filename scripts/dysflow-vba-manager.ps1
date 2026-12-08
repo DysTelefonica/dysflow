@@ -2502,9 +2502,8 @@ function Replace-CompiledBinaryWithBackup {
         throw "Refusing to replace '$accessFull': backup path equals the original binary."
     }
 
-    $lockProbe = Test-AccessDatabaseExclusiveAvailable -AccessPath $accessFull
-    if (-not $lockProbe.Available) {
-        throw "ACCESS_DATABASE_LOCKED: $($lockProbe.Message)"
+    if (-not (Test-AccessDatabaseExclusiveAvailable -AccessPath $accessFull)) {
+        throw ("ACCESS_DATABASE_LOCKED: another process holds '{0}' open; refusing to replace the binary." -f $accessFull)
     }
 
     $origSize = (Get-Item -LiteralPath $accessFull).Length
@@ -6186,11 +6185,8 @@ function Invoke-CompileBinaryAction {
     }
     $backupPath = Get-PreCompileBackupPath -AccessPath $accessFull
 
-    if (-not $ReadOnly) {
-        $lockProbe = Test-AccessDatabaseExclusiveAvailable -AccessPath $accessFull
-        if (-not $lockProbe.Available) {
-            throw "ACCESS_DATABASE_LOCKED: $($lockProbe.Message)"
-        }
+    if (-not $ReadOnly -and -not (Test-AccessDatabaseExclusiveAvailable -AccessPath $accessFull)) {
+        throw ("ACCESS_DATABASE_LOCKED: another process holds '{0}' open; refusing to compile or replace the binary." -f $accessFull)
     }
 
     $sandboxPath = Get-TestSandboxPath -AccessPath $accessFull
@@ -6201,16 +6197,9 @@ function Invoke-CompileBinaryAction {
         $Session.Value | Add-Member -NotePropertyName DatabasePath -NotePropertyValue $sandboxPath -Force
         $Session.Value | Add-Member -NotePropertyName SandboxPath -NotePropertyValue $sandboxPath -Force
         $sandboxOwnedBySession = $true
-        $watcher = Start-DysflowModalWatcher -AccessPid ([int]$Session.Value.ProcessId)
 
         if ($ReadOnly) {
             $check = Invoke-TestSandboxCompile -AccessApplication $Session.Value.AccessApplication -SandboxPath $sandboxPath -AccessPath $accessFull -CheckOnly
-            if ($null -ne $watcher -and $null -ne $watcher.Detection) {
-                $watcher.Release()
-                $failure = Resolve-DysflowModalFailure -Detection $watcher.Settle(10000) -AccessApplication $Session.Value.AccessApplication -Phase "compile"
-                Write-DysflowResult -Result ([pscustomobject]$failure) -Depth 6
-                throw ($failure.error.code + ": " + $failure.error.message)
-            }
             Write-DysflowResult -Result ([pscustomobject]@{
                 dryRun            = $true
                 willExecute       = $false
@@ -6220,6 +6209,8 @@ function Invoke-CompileBinaryAction {
             }) -Depth 6
             return
         }
+
+        $watcher = Start-DysflowModalWatcher -AccessPid ([int]$Session.Value.ProcessId)
 
         $compileResult = Invoke-TestSandboxCompile -AccessApplication $Session.Value.AccessApplication -SandboxPath $sandboxPath -AccessPath $accessFull
         if ($null -ne $watcher -and $null -ne $watcher.Detection) {
@@ -6447,15 +6438,16 @@ $session = $null
 $script:DeferDysflowResult = $true
 
 try {
-    # Issue #1861 - Generate-ERD writes only its Markdown file, so it must not
-    # create the source destination root as a side effect.
-    if ($Action -ne "Generate-ERD") {
+    # Issue #1861 / #2053 - Generate-ERD writes only its Markdown file and
+    # Compile-Binary touches only the .accdb + temp copy + pre-compile backup,
+    # so neither action resolves or creates the source destination root.
+    if ($Action -ne "Generate-ERD" -and $Action -ne "Compile-Binary") {
         $DestinationRoot = Resolve-DestinationRoot -DestinationRoot $DestinationRoot
     }
 
     if ($Action -ne "Generate-ERD") {
         $AccessPath = Resolve-AccessPath -AccessPath $AccessPath
-        if ($Action -ne "Run-Tests") {
+        if ($Action -ne "Run-Tests" -and $Action -ne "Compile-Binary") {
             $ModulesPath = Resolve-ModulesPath -DestinationRoot $DestinationRoot -AccessPath $AccessPath -Action $Action
         }
         if (-not $Json) {
