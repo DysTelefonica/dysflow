@@ -182,7 +182,7 @@ Never compare form code-behind through the `.form.txt` — it double-counts and 
 
 - **Form serialization noise is an allow-list** (`Checksum`, `PrtDevMode*`, `PrtDevNames*`,
   `PrtMip`, `RecSrcDt`, `LayoutCached*`, `PublishOption`, `NoSaveCTIWhenDisabled`, `NameMap`,
-  `GUID`). Unknown keys are retained (functional).
+  `GUID`, `Right`, `Bottom`). Unknown keys are retained (functional).
 - **A GUID-only delta is noise (#2019).** Access regenerates the GUID of a form or control.
   A changed control still differs through its own Name/property lines.
 - **Toggle-property serialization is equivalent**: `Visible =0` ≡ `Visible = NotDefault` ≡

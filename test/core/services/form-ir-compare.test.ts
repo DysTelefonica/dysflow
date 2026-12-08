@@ -71,6 +71,8 @@ describe("compareForms (form-IR-domain drift classifier)", () => {
       "NoSaveCTIWhenDisabled",
       "NameMap",
       "GUID",
+      "Right",
+      "Bottom",
     ];
     for (const key of expected) {
       expect(FORM_NOISE_KEYS.has(key), `FORM_NOISE_KEYS must contain "${key}"`).toBe(true);
@@ -299,11 +301,11 @@ describe("FORM_NOISE_KEYS shared module (#B.1, #624, #PR 2)", () => {
     expect(Object.is(FORM_NOISE_KEYS, SHARED_FORM_NOISE_KEYS)).toBe(true);
   });
 
-  // Membership snapshot — same 14 keys the form-noise-keys module declares.
+  // Membership snapshot — same 17 keys the form-noise-keys module declares.
   // The previous dual-list "LOCKED" invariant from this file's own list is now
   // enforced by the SINGLE source of truth; this test pins the post-refactor
   // membership so a future addition to the shared module surfaces here.
-  it("shared module's FORM_NOISE_KEYS still contains the 14 canonical keys", () => {
+  it("shared module's FORM_NOISE_KEYS still contains the 17 canonical keys", () => {
     const expected = [
       "Checksum",
       "PrtDevMode",
@@ -319,6 +321,9 @@ describe("FORM_NOISE_KEYS shared module (#B.1, #624, #PR 2)", () => {
       "PublishOption",
       "NoSaveCTIWhenDisabled",
       "NameMap",
+      "GUID",
+      "Right",
+      "Bottom",
     ];
     expect(SHARED_FORM_NOISE_KEYS).toBeInstanceOf(Set);
     for (const key of expected) {
