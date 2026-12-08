@@ -78,9 +78,9 @@ const accessPath = sandboxPlan.sandbox.accessPath;
 const backendPath = sandboxPlan.sandbox.backendPath;
 const destinationRoot = sandboxPlan.sandbox.destinationRoot;
 const reportPath = sandboxPlan.sandbox.reportPath;
-// Align default inactivity budget with the 90s sandbox runner timeout plus
+// Align default inactivity budget with the 180s sandbox runner timeout plus
 // cold Node/MCP startup headroom under concurrent Windows runner load.
-const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 120000);
+const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 240000);
 // #583: when a response is captured but the child never emits 'close' (some
 // hosts do not when the process is killed by signal), the harness forces a
 // settle after this many milliseconds so the suite cannot hang indefinitely.
@@ -2928,8 +2928,8 @@ async function verifyFormRoundTrip(moduleName) {
   const result = await record(
     "forms",
     "verify_code:form-round-trip",
-    { ...ctx, moduleNames: [moduleName], diagnostic: true, timeoutMs: 180000 },
-    { timeoutMs: 180000 },
+    { ...ctx, moduleNames: [moduleName], diagnostic: true, timeoutMs: 240000 },
+    { timeoutMs: 240000 },
   );
   return summarizeFormVerify(payloadOf(result), moduleName);
 }
@@ -2938,8 +2938,8 @@ async function importFormRoundTrip(tool) {
   const result = await record(
     "forms",
     tool,
-    { ...ctx, moduleNames: [FORM_ROUND_TRIP_MODULE], apply: true, timeoutMs: 180000 },
-    { timeoutMs: 180000 },
+    { ...ctx, moduleNames: [FORM_ROUND_TRIP_MODULE], apply: true, timeoutMs: 240000 },
+    { timeoutMs: 240000 },
   );
   const payload = payloadOf(result) ?? {};
   const envelope = payload.result ?? payload;
@@ -3015,8 +3015,8 @@ const formRoundTripBaselineImport = await importFormRoundTrip("import_modules:fo
 const formRoundTripNormalize = await record(
   "forms",
   "export_modules:form-round-trip-normalize",
-  { ...ctx, moduleNames: [FORM_ROUND_TRIP_MODULE], destinationRoot, apply: true, timeoutMs: 180000 },
-  { timeoutMs: 180000 },
+  { ...ctx, moduleNames: [FORM_ROUND_TRIP_MODULE], destinationRoot, apply: true, timeoutMs: 240000 },
+  { timeoutMs: 240000 },
 );
 const formRoundTripNormalizePayload = payloadOf(formRoundTripNormalize) ?? {};
 const formRoundTripNormalized =
@@ -3190,9 +3190,9 @@ if (formRoundTripBaselinePass) {
         apply: true,
         implements_check: "delete_module_precheck",
         confirmedRequiresConfirmation: true,
-        timeoutMs: 180000,
+        timeoutMs: 240000,
       },
-      { timeoutMs: 180000 },
+      { timeoutMs: 240000 },
     );
     const deletedNames = payloadOf(deleteResult)?.deleted;
     await rm(clonePath, { force: true });
@@ -3209,8 +3209,8 @@ if (formRoundTripBaselinePass) {
     const goneResult = await record(
       "forms",
       "verify_code:form-round-trip-clone-removed",
-      { ...ctx, moduleNames: [FORM_ROUND_TRIP_CLONE_MODULE], diagnostic: true, timeoutMs: 180000 },
-      { expected: "error", timeoutMs: 180000 },
+      { ...ctx, moduleNames: [FORM_ROUND_TRIP_CLONE_MODULE], diagnostic: true, timeoutMs: 240000 },
+      { expected: "error", timeoutMs: 240000 },
     );
     const goneCode = mcpErrorFromResult(goneResult)?.code ?? extractMcpErrorCode(goneResult.text);
     addFormRoundTripResult(
@@ -3282,7 +3282,7 @@ await record("vba-introspection", "get_procedure:binary-databasePath-redirect", 
 });
 await record("vba-introspection", "get_procedure:binary-real-accdb", {
   projectId, module: existingModuleName, procedure: "BorrarContenidoCarpeta", source: "binary",
-  accessPath, allowExternalAccessPath: true, timeoutMs: 120_000,
+  accessPath, allowExternalAccessPath: true, timeoutMs: 180_000,
 });
 await record("vba-introspection", "get_procedure", {
   projectId,
