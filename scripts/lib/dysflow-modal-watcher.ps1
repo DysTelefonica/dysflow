@@ -375,19 +375,30 @@ function New-DysflowModalFailure {
         [AllowEmptyString()][string]$CurrentTest = "",
         [int]$StallMs = 0,
         [AllowNull()][string]$ModuleName = $null,
-        [AllowNull()]$Line = $null
+        [AllowNull()]$Line = $null,
+        [ValidateSet("test", "compile")][string]$Phase = "test"
     )
     $codes = @{ compile = "VBA_COMPILE_ERROR"; runtime = "VBA_RUNTIME_ERROR_DIALOG"; modal = "VBA_MODAL_BLOCKED"; stalled = "VBA_TEST_STALLED" }
     $kind = [string]$Detection.Kind
     $code = $codes[$kind]
-    $test = if ([string]::IsNullOrWhiteSpace($CurrentTest)) { "(unknown test)" } else { $CurrentTest }
-    $message = switch ($kind) {
-        "compile" { "A VBA compile-error dialog blocked test '$test': $($Detection.Text)" }
-        "runtime" { "An unhandled VBA runtime-error dialog blocked test '$test': $($Detection.Text)" }
-        "modal" { "A modal dialog '$($Detection.Title)' blocked test '$test': $($Detection.Text)" }
-        default { "Test '$test' made no progress for $StallMs ms and no dialog was found; the sandbox Access was stopped." }
+    if ($Phase -eq "compile") {
+        $message = switch ($kind) {
+            "compile" { "A VBA compile-error dialog blocked binary compilation: $($Detection.Text)" }
+            "runtime" { "An unhandled VBA runtime-error dialog blocked binary compilation: $($Detection.Text)" }
+            "modal" { "A modal dialog '$($Detection.Title)' blocked binary compilation: $($Detection.Text)" }
+            default { "Binary compilation made no progress for $StallMs ms and no dialog was found; the sandbox Access was stopped." }
+        }
+        $details = [ordered]@{ action = [string]$Detection.Action }
+    } else {
+        $test = if ([string]::IsNullOrWhiteSpace($CurrentTest)) { "(unknown test)" } else { $CurrentTest }
+        $message = switch ($kind) {
+            "compile" { "A VBA compile-error dialog blocked test '$test': $($Detection.Text)" }
+            "runtime" { "An unhandled VBA runtime-error dialog blocked test '$test': $($Detection.Text)" }
+            "modal" { "A modal dialog '$($Detection.Title)' blocked test '$test': $($Detection.Text)" }
+            default { "Test '$test' made no progress for $StallMs ms and no dialog was found; the sandbox Access was stopped." }
+        }
+        $details = [ordered]@{ currentTest = if ([string]::IsNullOrWhiteSpace($CurrentTest)) { $null } else { $CurrentTest }; action = [string]$Detection.Action }
     }
-    $details = [ordered]@{ currentTest = if ([string]::IsNullOrWhiteSpace($CurrentTest)) { $null } else { $CurrentTest }; action = [string]$Detection.Action }
     if ($kind -ne "stalled") {
         $details.dialog = [ordered]@{ title = [string]$Detection.Title; text = [string]$Detection.Text; buttons = @($Detection.Buttons) }
     } else {
@@ -395,7 +406,7 @@ function New-DysflowModalFailure {
     }
     $failure = [ordered]@{
         ok    = $false
-        phase = "test"
+        phase = $Phase
         error = [ordered]@{ code = $code; message = $message; details = $details }
     }
     # Same top-level fields as the #1911 compile failure; the adapter maps them to details.firstError.
@@ -416,7 +427,8 @@ function Resolve-DysflowModalFailure {
         [Parameter(Mandatory = $true)]$Detection,
         $AccessApplication = $null,
         [AllowEmptyString()][string]$CurrentTest = "",
-        [int]$StallMs = 0
+        [int]$StallMs = 0,
+        [ValidateSet("test", "compile")][string]$Phase = "test"
     )
     $moduleName = if ([string]::IsNullOrWhiteSpace([string]$Detection.Module)) { $null } else { [string]$Detection.Module }
     $line = $null
@@ -434,5 +446,5 @@ function Resolve-DysflowModalFailure {
             }
         } catch { Write-Debug "Resolve-DysflowModalFailure: $_" }
     }
-    return New-DysflowModalFailure -Detection $Detection -CurrentTest $CurrentTest -StallMs $StallMs -ModuleName $moduleName -Line $line
+    return New-DysflowModalFailure -Detection $Detection -CurrentTest $CurrentTest -StallMs $StallMs -ModuleName $moduleName -Line $line -Phase $Phase
 }
