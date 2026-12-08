@@ -1,5 +1,12 @@
 # Changelog
 
+## [v4.8.2] - 2026-12-08
+
+### Changes
+
+- fix(vba-sync): track `verify_code`, `sync_binary`, and `list_vba_modules` Access runs via `runTrackedVbaManager` so timed-out snapshot exports reap their `MSACCESS.EXE` PID (#1908)
+- fix(e2e): raise whole-project Access export timeout budgets for shared self-hosted runner CPU contention
+
 ## [v4.8.1] - 2026-12-08
 
 ### Changes

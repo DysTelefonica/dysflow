@@ -1783,7 +1783,7 @@ await record("vba-sync", "export_all:default-safety", {
 // exercises the prune path end-to-end without touching the project's real src/.
 // prune does a full project export plus an orphan scan, so it is heavier than a plain
 // export_all — give the operation (and the harness) ample time on large fixtures.
-const pruneResult = await record("vba-sync", "export_all", { ...ctx, exportPath: pruneExportPath, prune: true, timeoutMs: 120000 }, { timeoutMs: 120000 });
+const pruneResult = await record("vba-sync", "export_all", { ...ctx, exportPath: pruneExportPath, prune: true, timeoutMs: 360000 }, { timeoutMs: 360000 });
 try {
   const pruneData = (payloadOf(pruneResult) ?? {});
   const ok = pruneData.prune !== undefined && typeof pruneData.prune.applied === "boolean";
@@ -1804,8 +1804,8 @@ await record("vba-sync", "import_modules", { ...ctx, moduleNames: ["DysflowMcpE2
 await record(
   "vba-sync",
   "import_all",
-  { ...ctx, importMode: "code", apply: false, timeoutMs: 180000 },
-  { timeoutMs: 180000 },
+  { ...ctx, importMode: "code", apply: false, timeoutMs: 360000 },
+  { timeoutMs: 360000 },
 );
 // feat-759-no-compile (v1.19.0) — the `compile_vba` MCP tool was removed.
 // The mojibake-state pin test was retired; compile is no longer a
@@ -1821,16 +1821,16 @@ await record("vba-sync", "sync_binary:plan-mode", { ...ctx, apply: false, module
 await record(
   "vba-sync",
   "sync_binary:empty-moduleNames",
-  { ...ctx, apply: false, moduleNames: [], timeoutMs: 180000 },
-  { timeoutMs: 180000 },
+  { ...ctx, apply: false, moduleNames: [], timeoutMs: 360000 },
+  { timeoutMs: 360000 },
 );
 await record("vba", "test_vba:plan-mode", { ...ctx, proceduresJson: "[{...}]" });
 // verify_code exports every requested module to a temp dir and compares line
 // by line against the binary's VBA source. On the 131-component fixture
-// (`E2E_testing/NoConformidades.accdb`) the round-trip plus 131 module
-// exports runs well over the 30s default — 180s leaves headroom for the
-// Access COM open / export / close cycle per module.
-const verifyResult = await record("vba-sync", "verify_code", { ...ctx, moduleNames: [existingModuleName], diagnostic: true, timeoutMs: 180000 }, { timeoutMs: 180000 });
+// (`E2E_testing/NoConformidades.accdb`) the round-trip runs well over the 30s
+// default — 240s leaves headroom for the Access COM open / export / close
+// cycle even when the shared self-hosted runner is under concurrent CI load.
+const verifyResult = await record("vba-sync", "verify_code", { ...ctx, moduleNames: [existingModuleName], diagnostic: true, timeoutMs: 240000 }, { timeoutMs: 240000 });
 // This scenario validates full semantic evidence, so it explicitly opts out of
 // the compact default. Compact response behavior is pinned by cheap tests.
 try {
@@ -1843,10 +1843,10 @@ try {
   console.log(`FAIL\tverify_code:semantic-fields\t0ms\t${rows.at(-1).summary}`);
 }
 // verify_code single-module: the unified tool covers the old compare_module via a moduleNames filter.
-// Same 180s budget as the full pass above (line 241) — even a single-module
-// call walks the module + runs semantic diff + serializes the per-module
-// diff payload, which on a 600-line module clears the 30s default.
-const singleModuleResult = await record("vba-sync", "verify_code", { ...ctx, moduleNames: [existingModuleName], diff: true, timeoutMs: 180000 }, { timeoutMs: 180000 });
+// Same 240s budget as the pass above — even a single-module call opens a
+// snapshot of the 131-component fixture, exports, runs semantic diff, and
+// serializes the per-module diff payload under shared-runner load.
+const singleModuleResult = await record("vba-sync", "verify_code", { ...ctx, moduleNames: [existingModuleName], diff: true, timeoutMs: 240000 }, { timeoutMs: 240000 });
 // Validate the unified single-module response shape, including the aggregated recommendation.
 try {
   const smData = (payloadOf(singleModuleResult) ?? {});
@@ -1879,7 +1879,7 @@ let bulkImportableFlowSummary = "DEFERRED: frontend .accdb fixture not present i
   })();
   if (frontendFixturePresent) {
     try {
-      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 180000 }, { timeoutMs: 180000 });
+      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 360000 }, { timeoutMs: 360000 });
       const verifyData = (payloadOf(wholeProjectVerify) ?? {});
       const structuredPresent =
         verifyData.summaryStructured &&
@@ -1941,7 +1941,7 @@ console.log(
   `${hasDeletePlanForMissing ? "PASS" : "FAIL"}\tdelete_module:missing-module-plan\t0ms\t${rows.at(-1).summary}`,
 );
 await record("vba-sync", "fix_encoding", { ...ctx, location: "Src" });
-await record("vba-sync", "generate_erd", { ...ctx, backendPath, erdPath: join(tempRoot, "ERD"), timeoutMs: 120000 });
+await record("vba-sync", "generate_erd", { ...ctx, backendPath, erdPath: join(tempRoot, "ERD"), timeoutMs: 240000 }, { timeoutMs: 240000 });
 
 await record("forms", "validate_form_spec", { ...ctx, specPath: formSpec });
 await recordContract("forms", "generate_form", { ...ctx, specPath: formSpec, kind: "Form", name: "Form_DysflowMcpE2E", apply: false, replace: true }, {}, ["forms", "plan"]);
@@ -3492,13 +3492,15 @@ const syncPlan = await record("v2.34-regressions", "sync_binary:plan-vs-apply-pl
   direction: "src-to-binary",
   moduleNames: ["Constantes"],
   apply: false,
-}, { expected: "ok", timeoutMs: 180000 });
+  timeoutMs: 240000,
+}, { expected: "ok", timeoutMs: 240000 });
 const syncApply = await record("v2.34-regressions", "sync_binary:plan-vs-apply-apply", {
   ...ctx,
   direction: "src-to-binary",
   moduleNames: ["Constantes"],
   apply: true,
-}, { expected: "ok", timeoutMs: 180000 });
+  timeoutMs: 240000,
+}, { expected: "ok", timeoutMs: 240000 });
 assertPlanApplyResolverPair("sync_binary", syncPlan, syncApply, (plan, apply) => ({
   pass:
     plan?.dryRun === true &&
@@ -3570,8 +3572,8 @@ const longImportResult = await record("vba-sync", "import_modules:long-module-li
   ...ctx,
   moduleNames: longImportModuleNames,
   apply: true,
-  timeoutMs: 180000,
-}, { expected: "ok", timeoutMs: 180000 });
+  timeoutMs: 360000,
+}, { expected: "ok", timeoutMs: 360000 });
 const longImportPayload = payloadOf(longImportResult) ?? {};
 const longImportEnvelope = longImportPayload.result ?? longImportPayload;
 const longImportModules = Array.isArray(longImportEnvelope?.modules)

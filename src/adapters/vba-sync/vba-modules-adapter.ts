@@ -751,13 +751,20 @@ export class VbaModulesAdapter {
     // reads `accessPath` / `destinationRoot` / `timeoutMs`, the shape it
     // declares is a structural subset.
     if (toolName === "list_vba_modules") {
+      const runTracked = this.orchestrator.runTrackedVbaManager?.bind(this.orchestrator);
+      let resolvedTarget: VbaModulesExecutionTarget | undefined;
       const ctx: Parameters<typeof runListVbaModules>[1] = {
         scriptPath: this.orchestrator.scriptPath,
         accessPassword: this.orchestrator.accessPassword,
-        resolveExecutionTarget: (p: Record<string, unknown>) =>
-          this.orchestrator.resolveExecutionTarget(p) as unknown as ReturnType<
-            Parameters<typeof runListVbaModules>[1]["resolveExecutionTarget"]
-          >,
+        resolveExecutionTarget: async (p: Record<string, unknown>) => {
+          const resolved = await this.orchestrator.resolveExecutionTarget(p);
+          if (resolved.ok) {
+            resolvedTarget = resolved.data;
+          }
+          return resolved as unknown as Awaited<
+            ReturnType<Parameters<typeof runListVbaModules>[1]["resolveExecutionTarget"]>
+          >;
+        },
         validateStrictContext: (p: Record<string, unknown>, t: never) =>
           // The orchestrator expects the wider `VbaModulesExecutionTarget`;
           // service declares a strict-subset and never touches `projectRoot`.
@@ -774,12 +781,16 @@ export class VbaModulesAdapter {
           ) as unknown as ReturnType<
             Parameters<typeof runListVbaModules>[1]["runPreflightCleanup"]
           >,
-        runVbaManager: (req) =>
-          (
-            this.orchestrator.executor as unknown as (
-              r: typeof req,
-            ) => ReturnType<Parameters<typeof runListVbaModules>[1]["runVbaManager"]>
-          )(req),
+        runVbaManager: (req) => {
+          const runnerRequest = req as unknown as Parameters<VbaManagerExecutor>[0];
+          const promise =
+            runTracked !== undefined && resolvedTarget !== undefined
+              ? runTracked("list_vba_modules", runnerRequest, resolvedTarget)
+              : this.orchestrator.executor(runnerRequest);
+          return promise as unknown as ReturnType<
+            Parameters<typeof runListVbaModules>[1]["runVbaManager"]
+          >;
+        },
       };
       return runListVbaModules(params, ctx, this.fileSystem);
     }
@@ -1692,14 +1703,28 @@ export class VbaModulesAdapter {
     return successResult({ orphans });
   }
 
-  private getComparisonContext() {
+  private getComparisonContext(
+    toolName = "verify_code",
+    preResolvedTarget?: VbaModulesExecutionTarget,
+  ) {
+    const runTracked = this.orchestrator.runTrackedVbaManager?.bind(this.orchestrator);
+    let resolvedTarget = preResolvedTarget;
     return {
       scriptPath: this.orchestrator.scriptPath,
       accessPassword: this.orchestrator.accessPassword,
-      resolveExecutionTarget: this.orchestrator.resolveExecutionTarget.bind(this.orchestrator),
+      resolveExecutionTarget: async (params: Record<string, unknown>) => {
+        const resolved = await this.orchestrator.resolveExecutionTarget(params);
+        if (resolved.ok) {
+          resolvedTarget = resolved.data;
+        }
+        return resolved;
+      },
       validateStrictContext: this.orchestrator.validateStrictContext.bind(this.orchestrator),
       runPreflightCleanup: this.orchestrator.runPreflightCleanup.bind(this.orchestrator),
-      runVbaManager: this.orchestrator.executor.bind(this.orchestrator),
+      runVbaManager: (request: Parameters<VbaManagerExecutor>[0]) =>
+        runTracked !== undefined && resolvedTarget !== undefined
+          ? runTracked(toolName, request, resolvedTarget)
+          : this.orchestrator.executor(request),
       verifyBaseStore: this.verifyBaseStore,
     };
   }
@@ -1982,18 +2007,9 @@ export class VbaModulesAdapter {
     if (modulesPlanned.length === 0) return undefined;
     // Issue #1908 — the export spawns Access against a snapshot; track it like
     // any other Access run so a timeout reaps it.
-    const runTracked = this.orchestrator.runTrackedVbaManager?.bind(this.orchestrator);
-    const context =
-      runTracked === undefined
-        ? this.getComparisonContext()
-        : {
-            ...this.getComparisonContext(),
-            runVbaManager: (request: Parameters<VbaManagerExecutor>[0]) =>
-              runTracked(`${toolName}:classification`, request, target),
-          };
     const comparison = await compareSourceAgainstBinary(
       { ...params, moduleNames: [...modulesPlanned] },
-      context,
+      this.getComparisonContext(`${toolName}:classification`, target),
       this.fileSystem,
     );
     if (!comparison.ok) {
