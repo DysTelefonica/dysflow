@@ -214,7 +214,7 @@ describe("mcp-e2e.mjs — sync_binary plan fixture (#1280)", () => {
 describe("mcp-e2e.mjs — whole-project sync_binary timeout budget (#1286)", () => {
   const src = readSource(MCP_E2E_PATH);
 
-  it("gives the whole-project plan the same >= 360s runtime and harness budget as whole-project verify_code", () => {
+  it("gives the whole-project plan the same >= 600s runtime and harness budget as whole-project verify_code", () => {
     const call = src.match(
       /record\(\s*"vba-sync"\s*,\s*"sync_binary:empty-moduleNames"[\s\S]*?\);/,
     )?.[0];
@@ -223,7 +223,7 @@ describe("mcp-e2e.mjs — whole-project sync_binary timeout budget (#1286)", () 
     const timeouts = [...(call ?? "").matchAll(/timeoutMs\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
     expect(timeouts).toHaveLength(2);
     expect(timeouts[0]).toBe(timeouts[1]);
-    expect(timeouts[0]).toBeGreaterThanOrEqual(360_000);
+    expect(timeouts[0]).toBeGreaterThanOrEqual(600_000);
   });
 });
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.6] - 2026-12-09
+
+### Changes
+
+- chore(e2e): raise 142-module whole-project E2E export timeouts to 600s (#2048)
+
+
+
 ## [v4.8.5] - 2026-12-09
 
 ### Changes
