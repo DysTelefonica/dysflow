@@ -7,7 +7,7 @@ metadata:
   version: "2.1.0"
   status: active
   last_verified: "2026-12-08"
-  last_dysflow_version: "4.8.3"
+  last_dysflow_version: "4.8.4"
   requires: "dysflow MCP >= 4.4, dysflow-usage skill"
   managed_by: "dysflow install / dysflow upgrade (shipped with the runtime)"
   scope:

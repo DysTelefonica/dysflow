@@ -1,5 +1,14 @@
 # Changelog
 
+## [v4.8.4] - 2026-12-09
+
+### Changes
+
+- fix(vba-sync): enumerate Type-100 and DAO forms in list_objects/export_all and withhold export-warned modules from bulkImportable (#2048, #2049)
+- fix(vba-sync,mcp): bound test_vba per test with sandbox phases and track long transactional imports (#2046, #2047)
+
+
+
 ## [v4.8.3] - 2026-12-08
 
 ### Changes
