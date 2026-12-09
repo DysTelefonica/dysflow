@@ -333,4 +333,95 @@ Describe "Invoke-CompileBinaryAction and Replace-CompiledBinaryWithBackup (#2053
 
         [System.IO.File]::ReadAllBytes($script:SourcePath) | Should -Be $script:OriginalBytes
     }
+
+    It "Replace-CompiledBinaryWithBackup retries a transient sharing violation injected via BeforeSwapHook and succeeds" {
+        $compiledCopy = Join-Path $script:TestDir "compiled-copy.accdb"
+        $backupPath = Join-Path $script:TestDir "App.pre-compile-20261209-100000002.accdb"
+        [System.IO.File]::WriteAllBytes($compiledCopy, $script:CompiledBytes)
+        $holders = [System.Collections.Generic.List[System.IDisposable]]::new()
+        $bgPowerShells = [System.Collections.Generic.List[powershell]]::new()
+        try {
+            Replace-CompiledBinaryWithBackup -AccessPath $script:SourcePath -CompiledCopyPath $compiledCopy -BackupPath $backupPath -BeforeSwapHook {
+                $handleToRelease = [System.IO.File]::Open($script:SourcePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+                $holders.Add($handleToRelease)
+                $bgPs = [powershell]::Create()
+                $null = $bgPs.AddScript({
+                    param([System.IO.FileStream]$Stream)
+                    [System.Threading.Thread]::Sleep(250)
+                    $Stream.Dispose()
+                }).AddArgument($handleToRelease)
+                $null = $bgPs.BeginInvoke()
+                $bgPowerShells.Add($bgPs)
+            }
+        } finally {
+            foreach ($bg in $bgPowerShells) { try { $bg.Dispose() } catch {} }
+            foreach ($h in $holders) { try { $h.Dispose() } catch {} }
+        }
+
+        [System.IO.File]::ReadAllBytes($script:SourcePath) | Should -Be $script:CompiledBytes
+        (Test-Path -LiteralPath $backupPath) | Should -BeTrue
+        [System.IO.File]::ReadAllBytes($backupPath) | Should -Be $script:OriginalBytes
+        @(Get-ChildItem -LiteralPath $script:TestDir -Filter "*.compile-staging-*").Count | Should -Be 0
+    }
+
+    It "Replace-CompiledBinaryWithBackup succeeds via verified copy fallback when a watcher holds ReadWrite without FileShare.Delete" {
+        $compiledCopy = Join-Path $script:TestDir "compiled-copy.accdb"
+        $backupPath = Join-Path $script:TestDir "App.pre-compile-20261209-100000003.accdb"
+        [System.IO.File]::WriteAllBytes($compiledCopy, $script:CompiledBytes)
+        $holders = [System.Collections.Generic.List[System.IDisposable]]::new()
+        try {
+            Replace-CompiledBinaryWithBackup -AccessPath $script:SourcePath -CompiledCopyPath $compiledCopy -BackupPath $backupPath -BeforeSwapHook {
+                $holders.Add([System.IO.File]::Open($script:SourcePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite))
+            }
+        } finally {
+            foreach ($h in $holders) { try { $h.Dispose() } catch {} }
+        }
+
+        [System.IO.File]::ReadAllBytes($script:SourcePath) | Should -Be $script:CompiledBytes
+        (Test-Path -LiteralPath $backupPath) | Should -BeTrue
+        [System.IO.File]::ReadAllBytes($backupPath) | Should -Be $script:OriginalBytes
+        @(Get-ChildItem -LiteralPath $script:TestDir -Filter "*.compile-staging-*").Count | Should -Be 0
+    }
+
+    It "Invoke-CompileBinaryAction surfaces typed BINARY_REPLACE_LOCKED, leaves original hash unchanged, and removes unneeded backup and staging files on a persistent lock" {
+        $holders = [System.Collections.Generic.List[System.IDisposable]]::new()
+        try {
+            $session = $null
+            $writer = [System.IO.StringWriter]::new()
+            $previous = [Console]::Out
+            [Console]::SetOut($writer)
+            $runError = $null
+            try {
+                $script:DeferDysflowResult = $true
+                $script:PendingDysflowResult = $null
+                $script:HasDysflowResultEmitted = $false
+                try {
+                    Invoke-CompileBinaryAction -Session ([ref]$session) -AccessPath $script:SourcePath -Json -BeforeSwapHook {
+                        $holders.Add([System.IO.File]::Open($script:SourcePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None))
+                    }
+                } catch {
+                    $runError = $_
+                } finally {
+                    $null = Complete-AccessSessionClose -Session $session -AccessPath $script:SourcePath -Password ""
+                }
+            } finally {
+                [Console]::SetOut($previous)
+            }
+        } finally {
+            foreach ($h in $holders) { try { $h.Dispose() } catch {} }
+        }
+
+        $runError | Should -Not -BeNullOrEmpty
+        ([string]$runError.Exception.Message) | Should -Match '^BINARY_REPLACE_LOCKED:'
+        $line = ($writer.ToString() -split "`r?`n" | Where-Object { $_ -like 'DYSFLOW_RESULT *' } | Select-Object -Last 1)
+        $payload = ($line -replace '^DYSFLOW_RESULT\s+', '') | ConvertFrom-Json
+        $payload.ok | Should -BeFalse
+        $payload.phase | Should -Be "replace"
+        $payload.error.code | Should -Be "BINARY_REPLACE_LOCKED"
+        $payload.error.details.originalUntouched | Should -BeTrue
+        $payload.error.details.backupPath | Should -BeNullOrEmpty
+
+        [System.IO.File]::ReadAllBytes($script:SourcePath) | Should -Be $script:OriginalBytes
+        @(Get-ChildItem -LiteralPath $script:TestDir).Count | Should -Be 1
+    }
 }

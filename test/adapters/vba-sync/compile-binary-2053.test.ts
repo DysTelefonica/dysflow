@@ -84,7 +84,7 @@ async function createCompileBinaryHarness(options?: {
   if (compileTool === undefined) {
     throw new Error("Expected compile_binary tool to be registered");
   }
-  return { root, accessPath, originalBytes, requests, compileTool };
+  return { root, accessPath, originalBytes, requests, vbaAdapter, compileTool };
 }
 
 function readEnvelope(response: {
@@ -237,6 +237,62 @@ describe("compile_binary MCP tool (#2053)", () => {
       compiled: false,
       verified: false,
       backupPath: null,
+    });
+  });
+
+  it("surfaces BINARY_REPLACE_LOCKED as retryable with replacement details and actionable remediation", async () => {
+    const harness = await createCompileBinaryHarness({
+      runnerOutcome: () => ({
+        exitCode: 1,
+        envelope: {
+          ok: false,
+          phase: "replace",
+          error: {
+            code: "BINARY_REPLACE_LOCKED",
+            message:
+              "BINARY_REPLACE_LOCKED: Target binary remained locked across 8 swap attempts; the original binary was left untouched.",
+            details: {
+              targetPath: harness.accessPath,
+              originalUntouched: true,
+              restoredFromBackup: false,
+              backupPath: null,
+              backupFileName: null,
+              attempts: 8,
+            },
+          },
+        },
+      }),
+    });
+
+    const coreResult = await harness.vbaAdapter.execute("compile_binary", {
+      cwd: harness.root,
+      apply: true,
+    });
+    expect(coreResult.ok).toBe(false);
+    if (!coreResult.ok) {
+      expect(coreResult.error.code).toBe("BINARY_REPLACE_LOCKED");
+      expect(coreResult.error.retryable).toBe(true);
+      expect(coreResult.error.details).toMatchObject({
+        targetPath: harness.accessPath,
+        originalUntouched: true,
+        restoredFromBackup: false,
+        backupPath: null,
+        backupFileName: null,
+        attempts: 8,
+      });
+    }
+
+    const response = await harness.compileTool.handler({ cwd: harness.root, apply: true });
+    expect(response.isError).toBe(true);
+    expect(response.error?.code).toBe("BINARY_REPLACE_LOCKED");
+    expect(response.error?.remediation).toMatch(/list_access_operations/);
+    expect(response.error?.details).toMatchObject({
+      targetPath: "[PATH]",
+      originalUntouched: true,
+      restoredFromBackup: false,
+      backupPath: null,
+      backupFileName: null,
+      attempts: 8,
     });
   });
 });

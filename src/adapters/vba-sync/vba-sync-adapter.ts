@@ -1924,7 +1924,19 @@ function failureFromStructuredRunnerResult(
   );
 }
 
-const MODAL_WATCHER_DETAIL_KEYS = ["dialog", "currentTest", "action", "stallTimeoutMs"] as const;
+const MODAL_WATCHER_DETAIL_KEYS = [
+  "dialog",
+  "currentTest",
+  "action",
+  "stallTimeoutMs",
+  "targetPath",
+  "originalUntouched",
+  "restoredFromBackup",
+  "backupPath",
+  "backupFileName",
+  "attempts",
+  "lastIoError",
+] as const;
 
 function compileErrorContextFromRunnerResult(
   parsedOutput: Record<string, unknown>,

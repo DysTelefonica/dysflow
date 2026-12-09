@@ -96,5 +96,6 @@ Apply (`apply: true`):
 ## Typed errors
 
 - `ACCESS_DATABASE_LOCKED` — another live process holds the `.accdb` open; refused before any copy or backup is written.
+- `BINARY_REPLACE_LOCKED` — the temporary copy compiled cleanly, but an exclusive external lock blocked the final swap across bounded retries; the original `.accdb` is preserved (`details.originalUntouched`) and unneeded backup/staging files are cleaned up.
 - `VBA_COMPILE_ERROR` — the temporary copy failed to compile (`details.firstError.module` / `line` and `details.dialog` when a VBE compile dialog was dismissed by the watcher); the original `.accdb` is untouched.
 - `MCP_WRITES_DISABLED` — `apply: true` was called while project or session writes are disabled.

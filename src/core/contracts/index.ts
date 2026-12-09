@@ -451,6 +451,7 @@ export const TEST_RUN_SPAWN_FAILED_REMEDIATION =
 /** Codes whose same call is expected to succeed once the reported condition clears. */
 const CANONICAL_RETRYABLE_CODES: ReadonlySet<string> = new Set([
   "ACCESS_DATABASE_LOCKED",
+  "BINARY_REPLACE_LOCKED",
   "VBA_PROJECT_UNAVAILABLE",
   TEST_RUN_ALREADY_ACTIVE,
 ]);
@@ -460,6 +461,8 @@ const CANONICAL_RETRYABLE_CODES: ReadonlySet<string> = new Set([
  */
 const CANONICAL_ERROR_REMEDIATION: Readonly<Record<string, string>> = {
   ACCESS_DATABASE_LOCKED: ACCESS_DATABASE_LOCKED_REMEDIATION,
+  BINARY_REPLACE_LOCKED:
+    "The compiled copy passed verification, but another process held the target .accdb locked during final replacement (the original binary was preserved). Check list_access_operations and close any external process holding the .accdb (never kill MSACCESS.EXE by name), then rerun compile_binary with apply:true.",
   VBA_IMPORT_SAVE_FAILED: VBA_IMPORT_SAVE_FAILED_REMEDIATION,
   VBA_PROJECT_UNAVAILABLE: VBA_PROJECT_UNAVAILABLE_REMEDIATION,
   [TEST_RUN_ALREADY_ACTIVE]: TEST_RUN_ALREADY_ACTIVE_REMEDIATION,
