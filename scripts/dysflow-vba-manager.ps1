@@ -5443,14 +5443,16 @@ function Invoke-AccessProcedureBatch {
 function New-TestRunProgress {
     <#
     .SYNOPSIS
-        Issue #1990 - the per-test progress block Run-Tests writes to its
-        operation marker: counts, the test running now and a compact result
-        (procedure, ok, durationMs, error) for every finished test.
+        Issue #1990 / #2046 - the per-test progress block Run-Tests writes to its
+        operation marker: execution phase, counts, the test running now and a compact
+        result (procedure, ok, durationMs, error) for every finished test.
     #>
     [CmdletBinding()]
     Param(
         [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Results,
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Procedures
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Procedures,
+        [ValidateSet("preparing_sandbox", "compiling_sandbox", "running_tests", "completed")]
+        [string]$Phase = "running_tests"
     )
     $compact = @($Results | ForEach-Object {
         $entry = [ordered]@{ procedure = [string]$_.procedure; ok = [bool]$_.ok }
@@ -5460,9 +5462,13 @@ function New-TestRunProgress {
     })
     $passed = @($compact | Where-Object { $_.ok }).Count
     $completed = $compact.Count
+    $effectivePhase = if ($Phase -eq "running_tests" -and $completed -ge $Procedures.Count) { "completed" } else { $Phase }
     $current = $null
-    if ($completed -lt $Procedures.Count) { $current = [string]$Procedures[$completed].procedure }
+    if ($effectivePhase -eq "running_tests" -and $completed -lt $Procedures.Count) {
+        $current = [string]$Procedures[$completed].procedure
+    }
     return [pscustomobject][ordered]@{
+        phase       = $effectivePhase
         total       = $Procedures.Count
         completed   = $completed
         passed      = $passed
@@ -6104,6 +6110,12 @@ function Invoke-RunTestsAction {
     }
 
     $procedures = ConvertFrom-Json -InputObject $ProceduresJson
+    $procedureList = @($procedures)
+
+    # Issue #2046 - surface sandbox preparation and sandbox compilation phases in the
+    # operation marker before tests begin, so a run cut off during a slow copy or
+    # compile never masquerades as the first test hanging.
+    Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @() -Procedures $procedureList -Phase "preparing_sandbox")
 
     # Issue #1013 — Run-Tests must execute against a FRESH snapshot of the
     # configured .accdb taken at the moment the test run is prepared. Without
@@ -6127,6 +6139,7 @@ function Invoke-RunTestsAction {
         $sandboxOwnedBySession = $true
         # #1911: compile the copy first, so a compile error is reported instead of hanging
         # Application.Run on a modal VBE dialog. A failure runs no test.
+        Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @() -Procedures $procedureList -Phase "compiling_sandbox")
         $compileResult = Invoke-TestSandboxCompile -AccessApplication $Session.Value.AccessApplication -SandboxPath $sandboxPath -AccessPath $AccessPath
         if (-not $compileResult.ok) {
             Write-DysflowResult -Result $compileResult -Depth 6
@@ -6134,15 +6147,15 @@ function Invoke-RunTestsAction {
         }
         # Issue #1990 - publish progress to the operation marker before the first
         # test and after each one, so the caller sees the run advance.
-        $procedureList = @($procedures)
-        Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @() -Procedures $procedureList)
+        Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @() -Procedures $procedureList -Phase "running_tests")
         # Issue #2051 - a modal dialog on the owned Access PID (or no progress for
         # StallTimeoutMs) becomes a typed failure instead of a hang until timeoutMs.
         $watcher = Start-DysflowModalWatcher -AccessPid ([int]$Session.Value.ProcessId) -StallMs $StallTimeoutMs
         $publishProgress = {
             param($resultsSoFar, $plan)
+            if ($null -ne $watcher -and $null -ne $watcher.Detection) { return }
             if ($null -ne $watcher) { $watcher.Beat() }
-            Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @($resultsSoFar) -Procedures @($plan))
+            Write-DysflowOperationMarker -Status "running" -Progress (New-TestRunProgress -Results @($resultsSoFar) -Procedures @($plan) -Phase "running_tests")
         }
         $batchArgs = @{ AccessApplication = $Session.Value.AccessApplication; VbProject = $Session.Value.VbProject; Procedures = $procedureList; OnProcedureCompleted = $publishProgress }
         if ($null -ne $watcher) { $batchArgs.StopWhen = { $null -ne $watcher.Detection } }

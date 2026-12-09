@@ -16,12 +16,20 @@ export type TestVbaProgressResult = {
   error?: string;
 };
 
+export type TestVbaPhase =
+  | "preparing_sandbox"
+  | "compiling_sandbox"
+  | "running_tests"
+  | "completed";
+
 export type TestVbaProgress = {
+  /** Issue #2046 — lifecycle phase of Run-Tests when reported by the marker. */
+  phase?: TestVbaPhase;
   total: number;
   completed: number;
   passed: number;
   failed: number;
-  /** The test running now, or `null` once the plan finished. */
+  /** The test running now, or `null` before tests start and once the plan finished. */
   currentTest: string | null;
   /** Compact result of every finished test, in plan order. */
   results: TestVbaProgressResult[];
@@ -65,12 +73,16 @@ export function parseTestVbaProgress(
     });
   }
   const passed = results.filter((result) => result.ok).length;
-  const currentIndex = completed < total ? completed : undefined;
+  const phase = parseTestVbaPhase(value.phase);
+  const preOrPostTests =
+    phase === "preparing_sandbox" || phase === "compiling_sandbox" || phase === "completed";
+  const currentIndex = !preOrPostTests && completed < total ? completed : undefined;
   const currentTest =
     currentIndex === undefined
       ? null
       : (requestedNames[currentIndex] ?? stringValue(value.currentTest) ?? null);
   return {
+    ...(phase === undefined ? {} : { phase }),
     total,
     completed,
     passed,
@@ -78,6 +90,15 @@ export function parseTestVbaProgress(
     currentTest,
     results,
   };
+}
+
+function parseTestVbaPhase(value: unknown): TestVbaPhase | undefined {
+  return value === "preparing_sandbox" ||
+    value === "compiling_sandbox" ||
+    value === "running_tests" ||
+    value === "completed"
+    ? value
+    : undefined;
 }
 
 /**

@@ -95,7 +95,7 @@ export async function cleanupStaleMarkers(
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
     } catch (err) {
       result.errors.push({ file: entry, message: `JSON.parse failed: ${formatError(err)}` });
       continue;
@@ -286,7 +286,7 @@ export async function cleanStaleMarkers(
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
     } catch (err) {
       result.errors.push({ markerId: entry, error: `JSON.parse failed: ${formatError(err)}` });
       continue;

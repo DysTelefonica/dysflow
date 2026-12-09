@@ -63,6 +63,13 @@ const EXECUTION_MAPPINGS = {
  */
 export type MappedToolExecutionOptions = VbaSyncExecutionOptions & {
   testProcedureNames?: readonly string[];
+  /**
+   * Issue #2047 — canonical target binary path and owning project root to
+   * record in the operation registry when `params.accessPath` points at a
+   * transactional staging copy.
+   */
+  trackedAccessPath?: string;
+  trackedProjectRoot?: string;
 };
 
 export interface VbaSyncOrchestrator {

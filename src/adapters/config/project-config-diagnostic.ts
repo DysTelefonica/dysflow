@@ -1028,7 +1028,7 @@ function findRunningOperations(
         const markerPath = join(markerRoot, name);
         try {
           candidates.push({
-            value: JSON.parse(readFileSync(markerPath, "utf8")),
+            value: JSON.parse(stripUtf8Bom(readFileSync(markerPath, "utf8"))),
             fallbackId: name,
           });
         } catch (err) {
@@ -1068,7 +1068,7 @@ function findRunningOperations(
           return [];
         if (
           typeof marker.accessPath === "string" &&
-          identity(marker.accessPath) !== identity(accessPath)
+          identity(canonicalRunningOperationAccessPath(marker.accessPath)) !== identity(accessPath)
         )
           return [];
         return [
@@ -1079,6 +1079,19 @@ function findRunningOperations(
       }),
     ),
   ];
+}
+
+function canonicalRunningOperationAccessPath(rawAccessPath: string): string {
+  const uuidDir = dirname(rawAccessPath);
+  const stagingRoot = dirname(uuidDir);
+  if (basename(stagingRoot).toLowerCase() === ".dysflow-transactional") {
+    return join(dirname(stagingRoot), basename(rawAccessPath));
+  }
+  return rawAccessPath;
+}
+
+function stripUtf8Bom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 function failWith(

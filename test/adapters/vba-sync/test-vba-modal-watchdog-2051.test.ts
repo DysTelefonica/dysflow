@@ -97,12 +97,12 @@ describe("test_vba modal watchdog (#2051)", () => {
     });
   });
 
-  it("forwards stallTimeoutMs to the runner only when it is set", async () => {
+  it("forwards explicit stallTimeoutMs and defaults omitted stallTimeoutMs to project timeoutMs (#2046)", async () => {
     const withStall = await runTestVba({ stallTimeoutMs: 900 }, undefined);
     expect(withStall.requests[0]?.extra.stallTimeoutMs).toBe(900);
 
     const without = await runTestVba({}, undefined);
-    expect(without.requests[0]?.extra).not.toHaveProperty("stallTimeoutMs");
+    expect(without.requests[0]?.extra.stallTimeoutMs).toBe(30_000);
   });
 
   it("advertises stallTimeoutMs as an optional positive number on the test_vba schema", () => {

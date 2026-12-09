@@ -311,6 +311,13 @@ const TIMEOUT_WRITE_TOOLS = new Set([
 const DEFAULT_COMPILE_BINARY_TIMEOUT_MS = 120_000;
 
 /**
+ * Issue #2046 — sandbox copy + Access open + sandbox compile budget for
+ * `test_vba`, kept separate from the per-test execution bound so a multi-minute
+ * `.accdb` copy never eats into the tests' own timeout budget.
+ */
+export const DEFAULT_TEST_SANDBOX_PREP_TIMEOUT_MS = 180_000;
+
+/**
  * Derives the lock file that MAY linger for an Access binary. This is a pure
  * path derivation, NOT a filesystem scan — it tells the consumer which file to
  * check, without asserting it exists.
@@ -564,8 +571,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
         executor: this.executor,
         runTrackedVbaManager: (toolName, request, target) =>
           this.runTrackedVbaManager(toolName, request, target),
-        executeMappedTool: (toolName, params, mapping) =>
-          this.executeMappedTool(toolName, params, mapping),
+        executeMappedTool: (toolName, params, mapping, executionOptions) =>
+          this.executeMappedTool(toolName, params, mapping, executionOptions),
       },
       undefined,
       undefined,
@@ -779,11 +786,36 @@ export class VbaSyncAdapter implements VbaSyncPort {
     const password = this.accessPassword;
     const explicitTimeoutMs =
       typeof params.timeoutMs === "number" && params.timeoutMs > 0 ? params.timeoutMs : undefined;
+    const explicitStallTimeoutMs =
+      typeof params.stallTimeoutMs === "number" && params.stallTimeoutMs > 0
+        ? params.stallTimeoutMs
+        : undefined;
+    const perTestTimeoutMs = explicitStallTimeoutMs ?? explicitTimeoutMs ?? target.data.timeoutMs;
+    const plannedTestCount = Math.max(1, executionOptions?.testProcedureNames?.length ?? 1);
     const effectiveTimeoutMs =
       explicitTimeoutMs ??
       (toolName === "compile_binary"
         ? Math.max(target.data.timeoutMs, DEFAULT_COMPILE_BINARY_TIMEOUT_MS)
-        : target.data.timeoutMs);
+        : toolName === "test_vba"
+          ? Math.max(target.data.timeoutMs, DEFAULT_TEST_SANDBOX_PREP_TIMEOUT_MS) +
+            plannedTestCount * perTestTimeoutMs
+          : target.data.timeoutMs);
+    const trackedAccessPath = executionOptions?.trackedAccessPath ?? accessPath;
+    const trackedProjectRoot =
+      executionOptions?.trackedProjectRoot ??
+      target.data.owningProjectRoot ??
+      target.data.projectRoot;
+    const trackedTarget =
+      trackedAccessPath !== accessPath ||
+      trackedProjectRoot !== target.data.projectRoot ||
+      trackedProjectRoot !== target.data.owningProjectRoot
+        ? {
+            ...target.data,
+            accessPath: trackedAccessPath,
+            projectRoot: trackedProjectRoot,
+            owningProjectRoot: trackedProjectRoot,
+          }
+        : target.data;
     const moduleNames = mapping.moduleNames(params);
     // moduleNamesProvided is the consumer-request signal that the upstream
     // caller actually wanted PowerShell to receive `-ModuleNamesJson`.
@@ -815,7 +847,12 @@ export class VbaSyncAdapter implements VbaSyncPort {
       moduleNamesProvided,
       password,
       json: mapping.json ?? false,
-      extra: mapping.extra(params),
+      extra: {
+        ...mapping.extra(params),
+        ...(toolName === "test_vba" && explicitStallTimeoutMs === undefined
+          ? { stallTimeoutMs: perTestTimeoutMs }
+          : {}),
+      },
       timeoutMs: effectiveTimeoutMs,
       cwd: target.data.projectRoot ?? this.cwd,
       env:
@@ -831,7 +868,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
 
     const preflightStart = Date.now();
     const preflightDiagnostics = diagnosticsFromPreflightCleanup(
-      await this.runPreflightCleanup(target.data),
+      await this.runPreflightCleanup(trackedTarget),
     );
     const preflightElapsedMs = Date.now() - preflightStart;
 
@@ -845,7 +882,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
       toolName,
       mapping.action,
       timedRequest,
-      target.data,
+      trackedTarget,
+      trackedAccessPath !== accessPath ? accessPath : undefined,
     );
     const trackedRequest = trackedOperation
       ? {
@@ -887,7 +925,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       await stopWatching();
       await this.finishTrackedOperation(trackedOperation, { status: "failed" }, progress);
       try {
-        await reapOrphanedAccessOnTimeout(() => this.runPreflightCleanup(target.data));
+        await reapOrphanedAccessOnTimeout(() => this.runPreflightCleanup(trackedTarget));
       } catch {
         // Ignore errors during cleanup
       }
@@ -921,7 +959,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // uniform across all failure modes.
     if (result.exitCode !== 0 && !result.timedOut && result.spawnError === undefined) {
       try {
-        await this.runPreflightCleanup(target.data);
+        await this.runPreflightCleanup(trackedTarget);
       } catch {
         // Defensive: a failure-path reap must NEVER mask the original
         // failure. The preflight itself is best-effort.
@@ -975,7 +1013,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       // throw degrades to a warning rather than masking the timeout.
       let cleanupResult: AccessOperationPreflightCleanupResult;
       try {
-        cleanupResult = await this.runPreflightCleanup(target.data);
+        cleanupResult = await this.runPreflightCleanup(trackedTarget);
       } catch (error) {
         cleanupResult = {
           cleaned: [],
@@ -1157,7 +1195,14 @@ export class VbaSyncAdapter implements VbaSyncPort {
     request: VbaManagerExecutionRequest,
     target: Pick<DysflowConfig, "projectRoot" | "accessDbPath"> & { destinationRoot: string },
   ): Promise<VbaManagerExecutionResult> {
-    const scope = { ...target, accessPath: request.accessPath };
+    const runtimeRoot =
+      (target as { owningProjectRoot?: string }).owningProjectRoot ?? target.projectRoot;
+    const scope = {
+      ...target,
+      accessPath: request.accessPath,
+      projectRoot: runtimeRoot,
+      owningProjectRoot: runtimeRoot,
+    };
     const trackedOperation = await this.startTrackedOperation(
       toolName,
       request.action,
@@ -1197,12 +1242,18 @@ export class VbaSyncAdapter implements VbaSyncPort {
       accessPath?: string;
       destinationRoot: string;
     },
+    stagingAccessPath?: string,
   ): Promise<TrackedVbaManagerOperation | undefined> {
     if (this.operationRegistry === undefined || target.accessPath === undefined) return undefined;
 
+    const runtimeRoot =
+      (target as { owningProjectRoot?: string }).owningProjectRoot ??
+      target.projectRoot ??
+      request.cwd ??
+      this.cwd;
     const operationId = createAccessOperationId();
     const operationFile = join(
-      target.projectRoot ?? request.cwd ?? this.cwd,
+      runtimeRoot,
       ".dysflow",
       "runtime",
       "markers",
@@ -1213,7 +1264,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       action: "vba",
       accessPath: target.accessPath,
       destinationRootAbs: target.destinationRoot,
-      projectRootAbs: target.projectRoot ?? request.cwd ?? this.cwd,
+      projectRootAbs: runtimeRoot,
       accessPid: null,
       processStartTime: null,
       status: "starting",
@@ -1221,6 +1272,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
         toolName,
         managerAction,
         moduleNames: [...request.moduleNames],
+        ...(stagingAccessPath === undefined ? {} : { stagingAccessPath }),
       },
       updatedAt: new Date().toISOString(),
     });
@@ -2055,6 +2107,7 @@ class TrackedOperationProgress {
     this.notified = Math.max(this.notified, next.results.length);
     return (
       previous === undefined ||
+      previous.phase !== next.phase ||
       previous.completed !== next.completed ||
       previous.results.length !== next.results.length ||
       previous.currentTest !== next.currentTest

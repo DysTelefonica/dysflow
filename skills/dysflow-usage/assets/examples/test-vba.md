@@ -54,7 +54,7 @@ The runner copies the `.accdb` to `%TEMP%\dysflow-test-sandbox-<guid>\` and open
 - `filter` — one parameter, two shapes (#1442, #1833). A string (`"smoke"` or `"smoke|regression"`) matches name, procedure or tags by case-insensitive substring; an object `{ "tag": "issue-82" }` matches tags only. The live schema advertises both as `anyOf`, and `describe_tool` reports `type: "union"`.
 - `timeoutMs`
 - `detach` — with `apply:true`, start the run in its own process and return `{ operationId, testsPlanned, status: "running" }` at once (#1993). Read it with `get_test_run`. Without `apply:true` it stays a plan with `willDetach: true`.
-- `stallTimeoutMs` — stop the sandbox Access and return `VBA_TEST_STALLED` when no test finishes for this many milliseconds and no dialog is open (#2051). Omitted: no stall detection. Blocking dialogs are reported without it.
+- `stallTimeoutMs` — stop the sandbox Access and return `VBA_TEST_STALLED` when no test finishes for this many milliseconds and no dialog is open (#2051, #2046). Omitted: defaults to the effective per-test timeout (project `timeoutMs`, starting after sandbox copy and compile finish). Blocking dialogs are always reported.
 
 ## Call shape
 

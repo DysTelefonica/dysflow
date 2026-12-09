@@ -231,7 +231,7 @@
   },
   "test_vba": {
     "path": "assets/examples/test-vba.md",
-    "sha256": "a071cd9aaa0bae21cc9fe44fe62dac1c9345d8b656284931a6b512bbd5f1a349",
+    "sha256": "414622b4c26ca12a21bd6b6c5f391a01c499980f7320bc6947ceff4d1e83ba53",
     "needs_human_content": false
   },
   "validate_manifest": {
