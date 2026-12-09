@@ -3056,7 +3056,16 @@ function Export-VbaModule {
             try {
                 $AccessApplication.SaveAsText($objectType, $objectName, $tmp)
             } catch {
-                throw ("SaveAsText lanzo excepcion para '{0}': {1}" -f $objectName, $_.Exception.Message)
+                if (-not $AccessObjectName -and $actualName -ne $objectName) {
+                    try {
+                        $AccessApplication.SaveAsText($objectType, $actualName, $tmp)
+                        $objectName = $actualName
+                    } catch {
+                        throw ("SaveAsText lanzo excepcion para '{0}': {1}" -f $objectName, $_.Exception.Message)
+                    }
+                } else {
+                    throw ("SaveAsText lanzo excepcion para '{0}': {1}" -f $objectName, $_.Exception.Message)
+                }
             }
 
             # Verificar integridad: SaveAsText puede completarse sin excepcion pero producir un archivo
@@ -3534,23 +3543,117 @@ function Get-AccessObjectNames {
         [Parameter(Mandatory = $true)][ValidateSet("Forms", "Reports")] [string]$Kind
     )
 
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $result = New-Object System.Collections.Generic.List[string]
     $allObjects = $null
     try {
         $allObjects = if ($Kind -eq "Forms") { $AccessApplication.CurrentProject.AllForms } else { $AccessApplication.CurrentProject.AllReports }
-        for ($i = 0; $i -lt $allObjects.Count; $i++) {
-            $obj = $allObjects.Item($i)
-            try {
-                if ($obj -and $obj.Name) { $result.Add([string]$obj.Name) }
-            } finally {
-                if ($obj) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($obj) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+        if ($null -ne $allObjects) {
+            for ($i = 0; $i -lt $allObjects.Count; $i++) {
+                $obj = $allObjects.Item($i)
+                try {
+                    if ($obj -and $obj.Name) {
+                        $name = [string]$obj.Name
+                        if ($seen.Add($name)) { $result.Add($name) }
+                    }
+                } finally {
+                    if ($obj) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($obj) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+                }
             }
         }
+    } catch {
+        Write-Debug "Get-AccessObjectNames CurrentProject.$Kind enumeration failed: $_"
     } finally {
         if ($allObjects) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($allObjects) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
     }
 
+    # Issue #2048 — supplement CurrentProject.AllForms/AllReports with the DAO
+    # Containers("Forms"|"Reports").Documents catalog so databases where headless
+    # CurrentProject leaves AllForms empty still enumerate every persisted object.
+    $db = $null
+    $containers = $null
+    $container = $null
+    $documents = $null
+    try {
+        if ($AccessApplication -and ($AccessApplication.PSObject.Methods.Name -contains "CurrentDb")) {
+            $db = $AccessApplication.CurrentDb()
+        }
+        if ($null -ne $db -and $null -ne $db.Containers) {
+            $containers = $db.Containers
+            $container = $containers.Item($Kind)
+            if ($null -ne $container -and $null -ne $container.Documents) {
+                $documents = $container.Documents
+                for ($i = 0; $i -lt $documents.Count; $i++) {
+                    $doc = $documents.Item($i)
+                    try {
+                        if ($doc -and $doc.Name) {
+                            $docName = [string]$doc.Name
+                            if ($docName -like '~*' -or $docName -like 'MSys*') { continue }
+                            if ($seen.Add($docName)) { $result.Add($docName) }
+                        }
+                    } finally {
+                        if ($doc) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($doc) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+                    }
+                }
+            }
+        }
+    } catch {
+        Write-Debug "Get-AccessObjectNames DAO Containers($Kind) fallback skipped: $_"
+    } finally {
+        if ($documents) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($documents) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+        if ($container) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($container) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+        if ($containers) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($containers) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+        if ($db) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($db) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
+    }
+
     return @($result | Sort-Object -Unique)
+}
+
+function Merge-DocumentModuleObjectNames {
+    <#
+    .SYNOPSIS
+        Issue #2048 — recover form/report object names from VBE Type-100 document
+        modules (`Form_<Name>` / `Report_<Name>`) when `CurrentProject.AllForms`
+        or `AllReports` omits an object whose document module is present.
+    #>
+    [CmdletBinding()]
+    Param(
+        [AllowEmptyCollection()][string[]]$ObjectNames = @(),
+        [AllowEmptyCollection()][string[]]$DocumentModuleNames = @(),
+        [Parameter(Mandatory = $true)][ValidateSet("Forms", "Reports")][string]$Kind
+    )
+
+    $prefix = if ($Kind -eq "Reports") { "Report_" } else { "Form_" }
+    $prefixRegex = "^" + [regex]::Escape($prefix) + "(.+)$"
+    $coveredDocModules = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $seenNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $merged = New-Object System.Collections.Generic.List[string]
+
+    foreach ($raw in @($ObjectNames)) {
+        if ([string]::IsNullOrWhiteSpace($raw)) { continue }
+        $name = [string]$raw
+        if ($seenNames.Add($name)) {
+            $merged.Add($name)
+        }
+        [void]$coveredDocModules.Add($name)
+        [void]$coveredDocModules.Add($prefix + $name)
+    }
+
+    foreach ($docMod in @($DocumentModuleNames)) {
+        if ([string]::IsNullOrWhiteSpace($docMod)) { continue }
+        $docName = [string]$docMod
+        if ($coveredDocModules.Contains($docName)) { continue }
+        if ($docName -match $prefixRegex) {
+            $baseName = [string]$Matches[1]
+            if ($baseName -match '^TempSccObj\d+$') { continue }
+            if ($seenNames.Add($baseName)) {
+                $merged.Add($baseName)
+                [void]$coveredDocModules.Add($docName)
+            }
+        }
+    }
+
+    return @($merged | Sort-Object -Unique)
 }
 
 function Resolve-AccessObjectInfo {
@@ -3632,9 +3735,12 @@ function Get-FrontendInventory {
         if ($components) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($components) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
     }
 
+    $mergedForms = @(Merge-DocumentModuleObjectNames -ObjectNames $forms -DocumentModuleNames @($documentModules) -Kind Forms)
+    $mergedReports = @(Merge-DocumentModuleObjectNames -ObjectNames $reports -DocumentModuleNames @($documentModules) -Kind Reports)
+
     return [pscustomobject]@{
-        forms           = @($forms | Sort-Object -Unique)
-        reports         = @($reports | Sort-Object -Unique)
+        forms           = @($mergedForms | Sort-Object -Unique)
+        reports         = @($mergedReports | Sort-Object -Unique)
         modules         = @($modules | Sort-Object -Unique)
         classes         = @($classes | Sort-Object -Unique)
         documentModules = @($documentModules | Sort-Object -Unique)
@@ -5600,21 +5706,27 @@ function Invoke-ExportAction {
             }
         }
     } else {
-        # Collect all standard modules and class modules from VBProject (type 1 and 2)
+        # Collect all standard modules, class modules, and Type-100 document modules from VBProject
+        $documentModuleNames = New-Object System.Collections.Generic.List[string]
         for ($i = 1; $i -le $components.Count; $i++) {
             $c = $components.Item($i)
             try {
                 $type = [int]$c.Type
                 if ($type -eq 1 -or $type -eq 2) {
                     $targets += $c.Name
+                } elseif ($type -eq 100 -and $c.Name) {
+                    $documentModuleNames.Add([string]$c.Name)
                 }
             } finally {
                 try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($c) | Out-Null } catch { Write-Debug "Diagnostics: $_" }
             }
         }
 
-        # Collect all forms from CurrentProject.AllForms
-        $forms = @(Get-AccessObjectNames -AccessApplication $Session.AccessApplication -Kind Forms)
+        # Collect all forms from CurrentProject.AllForms / DAO + Type-100 Form_* document modules (#2048)
+        $forms = @(Merge-DocumentModuleObjectNames `
+            -ObjectNames @(Get-AccessObjectNames -AccessApplication $Session.AccessApplication -Kind Forms) `
+            -DocumentModuleNames @($documentModuleNames) `
+            -Kind Forms)
         foreach ($fName in $forms) {
             if ($fName -match '^Form_|^frm') {
                 $targets += $fName
@@ -5623,8 +5735,11 @@ function Invoke-ExportAction {
             }
         }
 
-        # Collect all reports from CurrentProject.AllReports
-        $reports = @(Get-AccessObjectNames -AccessApplication $Session.AccessApplication -Kind Reports)
+        # Collect all reports from CurrentProject.AllReports / DAO + Type-100 Report_* document modules (#2048)
+        $reports = @(Merge-DocumentModuleObjectNames `
+            -ObjectNames @(Get-AccessObjectNames -AccessApplication $Session.AccessApplication -Kind Reports) `
+            -DocumentModuleNames @($documentModuleNames) `
+            -Kind Reports)
         foreach ($rName in $reports) {
             if ($rName -match '^Report_') {
                 $targets += $rName
