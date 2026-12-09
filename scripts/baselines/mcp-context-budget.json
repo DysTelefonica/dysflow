@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "runtime": {
     "version": "4.8.3",
-    "commit": "42f135b51afff6ef59772262cbca6e381f694a74",
+    "commit": "d8169b85bc634da46c4b0e1743c4695106db36be",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 73,
@@ -16,16 +16,16 @@
       "wireBytes": 3807
     },
     "getCapabilities": {
-      "logicalBytes": 63329,
-      "wireBytes": 64334
+      "logicalBytes": 63234,
+      "wireBytes": 64239
     },
     "getCapabilitiesCompact": {
       "logicalBytes": 50269,
       "wireBytes": 51104
     },
     "schemaFull": {
-      "logicalBytes": 845118,
-      "wireBytes": 853540
+      "logicalBytes": 845270,
+      "wireBytes": 853692
     },
     "schemaCompact": {
       "logicalBytes": 122717,
@@ -36,12 +36,12 @@
       "wireBytes": 12189
     },
     "describeTool": {
-      "logicalBytes": 766731,
-      "wireBytes": 2201286
+      "logicalBytes": 766959,
+      "wireBytes": 2201526
     },
     "describeToolSelected": {
-      "logicalBytes": 185811,
-      "wireBytes": 606527
+      "logicalBytes": 185887,
+      "wireBytes": 606755
     }
   },
   "contributors": {
@@ -205,104 +205,104 @@
       {
         "name": "import_modules",
         "logicalBytes": 26250,
-        "share": 0.034236
+        "share": 0.034226
       },
       {
         "name": "sync_binary",
         "logicalBytes": 26016,
-        "share": 0.033931
+        "share": 0.033921
       },
       {
         "name": "export_modules",
         "logicalBytes": 24152,
-        "share": 0.0315
+        "share": 0.031491
       },
       {
         "name": "test_vba",
-        "logicalBytes": 18604,
-        "share": 0.024264
+        "logicalBytes": 18832,
+        "share": 0.024554
       },
       {
         "name": "lint_module",
         "logicalBytes": 18093,
-        "share": 0.023598
+        "share": 0.023591
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 17960,
-        "share": 0.023424
+        "share": 0.023417
       },
       {
         "name": "export_all",
         "logicalBytes": 17943,
-        "share": 0.023402
+        "share": 0.023395
       },
       {
         "name": "verify_code",
         "logicalBytes": 17066,
-        "share": 0.022258
+        "share": 0.022252
       },
       {
         "name": "import_all",
         "logicalBytes": 15905,
-        "share": 0.020744
+        "share": 0.020738
       },
       {
         "name": "form_distribute_controls",
         "logicalBytes": 15462,
-        "share": 0.020166
+        "share": 0.02016
       }
     ],
     "schemaFull": [
       {
         "name": "sync_binary",
         "logicalBytes": 19033,
-        "share": 0.022525
+        "share": 0.022521
       },
       {
         "name": "import_modules",
         "logicalBytes": 18745,
-        "share": 0.022184
+        "share": 0.02218
       },
       {
         "name": "export_modules",
         "logicalBytes": 17490,
-        "share": 0.020699
+        "share": 0.020695
       },
       {
         "name": "apply_form_design_plan",
         "logicalBytes": 14073,
-        "share": 0.016655
+        "share": 0.016652
       },
       {
         "name": "test_vba",
-        "logicalBytes": 13861,
-        "share": 0.016404
+        "logicalBytes": 14013,
+        "share": 0.016581
       },
       {
         "name": "form_set_property",
         "logicalBytes": 13395,
-        "share": 0.015852
+        "share": 0.01585
       },
       {
         "name": "lint_module",
         "logicalBytes": 13165,
-        "share": 0.01558
+        "share": 0.015577
       },
       {
         "name": "export_all",
         "logicalBytes": 13137,
-        "share": 0.015547
+        "share": 0.015544
       },
       {
         "name": "form_duplicate_control",
         "logicalBytes": 13061,
-        "share": 0.015457
+        "share": 0.015454
       },
       {
         "name": "relink_directory",
         "logicalBytes": 12977,
-        "share": 0.015358
+        "share": 0.015355
       }
     ],
     "schemaCompact": [
@@ -420,7 +420,7 @@
   "baseline": {
     "generatedFrom": {
       "version": "4.8.3",
-      "commit": "42f135b51afff6ef59772262cbca6e381f694a74",
+      "commit": "d8169b85bc634da46c4b0e1743c4695106db36be",
       "runtimePath": "dist/cli/index.js"
     }
   }

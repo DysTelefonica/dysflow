@@ -50,6 +50,11 @@ export type ExecutionTarget = Omit<
 > & {
   accessPath?: string;
   destinationRoot: ResolvedDestinationRoot;
+  /**
+   * Issue #2047 — the worktree / project root that owns `.dysflow/runtime/`,
+   * unaffected by `#1169`'s `destinationRoot` override on `projectRoot`.
+   */
+  owningProjectRoot?: string;
   targetProvenance: TargetProvenance;
 };
 
@@ -132,6 +137,10 @@ export async function resolveExecutionTarget(
         absolutizeOverride(params.destinationRoot, explicitBase) ??
         config.data.projectRoot ??
         context.cwd,
+      owningProjectRoot:
+        absolutizeOverride(params.projectRoot, explicitBase) ??
+        config.data.projectRoot ??
+        context.cwd,
       targetProvenance:
         stringValue(params.accessPath) !== undefined
           ? "explicit-access-path"
@@ -169,6 +178,10 @@ export async function resolveExecutionTarget(
           absolutizeOverride(params.destinationRoot, repoBase) ??
           repoConfig.data.projectRoot ??
           context.cwd,
+        owningProjectRoot:
+          absolutizeOverride(params.projectRoot, repoBase) ??
+          repoConfig.data.projectRoot ??
+          context.cwd,
         targetProvenance: "implicit-cwd",
       });
     }
@@ -197,6 +210,8 @@ export async function resolveExecutionTarget(
       absolutizeOverride(params.destinationRoot, context.cwd) ??
       context.destinationRoot ??
       context.cwd,
+    owningProjectRoot:
+      absolutizeOverride(params.projectRoot, context.cwd) ?? context.destinationRoot ?? context.cwd,
     projectId: undefined,
     timeoutMs: explicitTimeoutMs ?? context.timeoutMs ?? 30000,
     targetProvenance: stringValue(params.backendPath) ? "explicit-backend-path" : "implicit-cwd",

@@ -483,10 +483,11 @@ export async function startWithSdkServer(
         extra.sendNotification(n as Parameters<typeof extra.sendNotification>[0]),
     });
 
+    const auditEvents: string[] = [];
     const context: McpToolContext = {
       progressToken,
       sendProgress,
-      auditEvents: [],
+      auditEvents,
       signal: extra.signal,
     };
     const wrappedHandler = wrapWithSanitizer(
@@ -504,9 +505,11 @@ export async function startWithSdkServer(
     // record (actual outcome, e.g. RUNNER_ABORTED, #1834) always wins and is
     // written exactly once on the normal path; this fallback is written only
     // when the handler is still running a grace period after the abort.
+    let fallbackRecorded = false;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
       fallbackTimer = setTimeout(() => {
+        fallbackRecorded = true;
         void recordInvocationBestEffort(invocationContext.recorder, {
           toolName: name,
           toolKnown: true,
@@ -532,6 +535,9 @@ export async function startWithSdkServer(
       stopHeartbeat();
       extra.signal.removeEventListener("abort", onAbort);
       if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
+    }
+    if (fallbackRecorded) {
+      auditEvents.push("completed_after_client_cancel");
     }
     const invocationRecorder = await resolvePostHandlerInvocationRecorder(
       options,
@@ -574,12 +580,19 @@ export async function startWithSdkServer(
 }
 
 function cancelledInvocationResult(): McpToolResult {
-  const message = "The MCP client cancelled or abandoned the request before the tool returned.";
+  const message =
+    "The MCP client cancelled or abandoned the request before the tool returned. Non-cancellable Access operations continue in the background; check list_access_operations for live status and logs for the final outcome.";
   return withSchemaVersion({
     content: [{ type: "text", text: `MCP_REQUEST_CANCELLED: ${message}` }],
     isError: true,
     ok: false,
-    error: { code: "MCP_REQUEST_CANCELLED", errorCode: "MCP_REQUEST_CANCELLED", message },
+    error: {
+      code: "MCP_REQUEST_CANCELLED",
+      errorCode: "MCP_REQUEST_CANCELLED",
+      message,
+      remediation:
+        "Check list_access_operations before starting another write, then inspect logs once it finishes to read the background operation's final outcome.",
+    },
   });
 }
 

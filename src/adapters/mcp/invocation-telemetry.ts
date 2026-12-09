@@ -72,10 +72,12 @@ function boundedName(value: unknown): string | null {
 function boundedAuditEvent(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim();
+  const isAllowedAuditEvent =
+    normalized === "completed_after_client_cancel" ||
+    (normalized.startsWith("trio-consumed:") && normalized !== "trio-consumed:");
   if (
     normalized.length > MAX_AUDIT_EVENT_LENGTH ||
-    !normalized.startsWith("trio-consumed:") ||
-    normalized === "trio-consumed:" ||
+    !isAllowedAuditEvent ||
     [...normalized].some((character) => {
       const code = character.charCodeAt(0);
       return code <= 31 || code === 127;

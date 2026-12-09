@@ -266,6 +266,7 @@ export interface VbaModulesOrchestrator {
     toolName: string,
     params: Record<string, unknown>,
     mapping: DirectMapping,
+    options?: { trackedAccessPath?: string; trackedProjectRoot?: string },
   ): Promise<OperationResult<unknown>>;
 }
 
@@ -530,6 +531,11 @@ export class VbaModulesAdapter {
           toolName,
           innerParams,
           mapping,
+          {
+            trackedAccessPath: binaryPath,
+            trackedProjectRoot:
+              (target as { owningProjectRoot?: string }).owningProjectRoot ?? target.projectRoot,
+          },
         );
         if (!innerResult.ok) {
           return { ok: false as const, error: innerResult.error };

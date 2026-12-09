@@ -28,7 +28,7 @@ While the tests run, a watcher on the sandbox Access PID looks for blocking dial
 - A VBE compile-error dialog, for example from form code-behind the pre-compile cannot confirm: OK is pressed, Access enters break mode, the watcher reads the module from the VBE window title and stops the sandbox Access: `VBA_COMPILE_ERROR` with `error.details.firstError.module` (no line).
 - A runtime *Debug/End* dialog: End is pressed, `VBA_RUNTIME_ERROR_DIALOG`.
 - Any other dialog (`MsgBox`, `InputBox`, a modal form): the sandbox Access is stopped, `VBA_MODAL_BLOCKED`.
-- With `stallTimeoutMs`, no test finishing for that long with no dialog open: the sandbox Access is stopped, `VBA_TEST_STALLED`.
+- Per-test bound (`stallTimeoutMs`, defaulting to the project `timeoutMs` when omitted; #2046): starts after sandbox copy and compile finish. No test finishing for that long with no dialog open stops the sandbox Access and returns `VBA_TEST_STALLED` naming `error.details.currentTest`.
 
 The watcher stops only the PID the session owns, and only when it is an `MSACCESS` process (HR-2).
 
