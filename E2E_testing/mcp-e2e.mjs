@@ -1783,7 +1783,7 @@ await record("vba-sync", "export_all:default-safety", {
 // exercises the prune path end-to-end without touching the project's real src/.
 // prune does a full project export plus an orphan scan, so it is heavier than a plain
 // export_all — give the operation (and the harness) ample time on large fixtures.
-const pruneResult = await record("vba-sync", "export_all", { ...ctx, exportPath: pruneExportPath, prune: true, timeoutMs: 360000 }, { timeoutMs: 360000 });
+const pruneResult = await record("vba-sync", "export_all", { ...ctx, exportPath: pruneExportPath, prune: true, timeoutMs: 600000 }, { timeoutMs: 600000 });
 try {
   const pruneData = (payloadOf(pruneResult) ?? {});
   const ok = pruneData.prune !== undefined && typeof pruneData.prune.applied === "boolean";
@@ -1804,8 +1804,8 @@ await record("vba-sync", "import_modules", { ...ctx, moduleNames: ["DysflowMcpE2
 await record(
   "vba-sync",
   "import_all",
-  { ...ctx, importMode: "code", apply: false, timeoutMs: 360000 },
-  { timeoutMs: 360000 },
+  { ...ctx, importMode: "code", apply: false, timeoutMs: 600000 },
+  { timeoutMs: 600000 },
 );
 // feat-759-no-compile (v1.19.0) — the `compile_vba` MCP tool was removed.
 // The mojibake-state pin test was retired; compile is no longer a
@@ -1815,14 +1815,14 @@ await record(
 await record("vba-sync", "test_vba", { ...ctx, proceduresJson: "[]" }, { expected: "error" });
 
 await record("vba-sync", "sync_binary:plan-mode", { ...ctx, apply: false, moduleNames: ["Anexo"] });
-// A whole-project sync plan performs the same 131-component Access export as
-// verify_code. Keep the operation and outer MCP harness budgets aligned so the
-// adapter owns timeout cleanup instead of the harness killing the server first.
+// A whole-project sync plan performs the same 142-component Access export as
+// verify_code (including Type-100 / DAO forms recovered by #2048). Keep the
+// operation and outer MCP harness budgets aligned at 600s under shared-runner load.
 await record(
   "vba-sync",
   "sync_binary:empty-moduleNames",
-  { ...ctx, apply: false, moduleNames: [], timeoutMs: 360000 },
-  { timeoutMs: 360000 },
+  { ...ctx, apply: false, moduleNames: [], timeoutMs: 600000 },
+  { timeoutMs: 600000 },
 );
 await record("vba", "test_vba:plan-mode", { ...ctx, proceduresJson: "[{...}]" });
 // verify_code exports every requested module to a temp dir and compares line
@@ -1879,7 +1879,7 @@ let bulkImportableFlowSummary = "DEFERRED: frontend .accdb fixture not present i
   })();
   if (frontendFixturePresent) {
     try {
-      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 360000 }, { timeoutMs: 360000 });
+      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 600000 }, { timeoutMs: 600000 });
       const verifyData = (payloadOf(wholeProjectVerify) ?? {});
       const structuredPresent =
         verifyData.summaryStructured &&
@@ -3572,8 +3572,8 @@ const longImportResult = await record("vba-sync", "import_modules:long-module-li
   ...ctx,
   moduleNames: longImportModuleNames,
   apply: true,
-  timeoutMs: 360000,
-}, { expected: "ok", timeoutMs: 360000 });
+  timeoutMs: 600000,
+}, { expected: "ok", timeoutMs: 600000 });
 const longImportPayload = payloadOf(longImportResult) ?? {};
 const longImportEnvelope = longImportPayload.result ?? longImportPayload;
 const longImportModules = Array.isArray(longImportEnvelope?.modules)
