@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "runtime": {
-    "version": "4.8.3",
-    "commit": "d8169b85bc634da46c4b0e1743c4695106db36be",
+    "version": "4.8.4",
+    "commit": "55e06319ac2f07789ac1000b5382203681fddf1b",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 73,
@@ -16,8 +16,8 @@
       "wireBytes": 3807
     },
     "getCapabilities": {
-      "logicalBytes": 63234,
-      "wireBytes": 64239
+      "logicalBytes": 63239,
+      "wireBytes": 64244
     },
     "getCapabilitiesCompact": {
       "logicalBytes": 50269,
@@ -419,8 +419,8 @@
   },
   "baseline": {
     "generatedFrom": {
-      "version": "4.8.3",
-      "commit": "d8169b85bc634da46c4b0e1743c4695106db36be",
+      "version": "4.8.4",
+      "commit": "55e06319ac2f07789ac1000b5382203681fddf1b",
       "runtimePath": "dist/cli/index.js"
     }
   }
