@@ -156,6 +156,28 @@ describe("issue #1898: Access edit timeout and bounded retry", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("retries a transient Windows CLR startup failure (0xFFFF0000 / HRESULT 80004005) before PowerShell executes", () => {
+    const clrFailed: Outcome = {
+      status: 4294901760,
+      stdout: "",
+      stderr:
+        "N o   s e   p u d o   i n i c i a r   C L R ,   H R E S U L T :   8 0 0 0 4 0 0 5 . \r\n",
+    };
+    const { spawn, calls } = fakeSpawn([clrFailed, saved]);
+    const reaped: number[] = [];
+    const result = runAccessEdit({
+      spawn,
+      args: [],
+      env: {},
+      action: "create",
+      reapTimedOut: () => reaped.push(1),
+    });
+    expect(result.stdout).toContain("ISSUE_1817_EDIT_SAVED");
+    expect(calls).toHaveLength(2);
+    // CLR failed before PowerShell started, so no Access PID was spawned to reap.
+    expect(reaped).toEqual([]);
+  });
+
   it("stops after the bounded number of attempts and returns the last timeout", () => {
     const { spawn, calls } = fakeSpawn([timedOut, timedOut, timedOut]);
     const result = runAccessEdit({ spawn, args: [], env: {} });

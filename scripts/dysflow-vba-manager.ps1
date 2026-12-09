@@ -2483,7 +2483,9 @@ function Replace-CompiledBinaryWithBackup {
         [Parameter(Mandatory = $true)][string]$AccessPath,
         [Parameter(Mandatory = $true)][string]$CompiledCopyPath,
         [Parameter(Mandatory = $true)][string]$BackupPath,
-        [scriptblock]$BeforeSwapHook = $null
+        [scriptblock]$BeforeSwapHook = $null,
+        [int]$MaxSwapAttempts = 8,
+        [int[]]$SwapRetryDelaysMs = @(100, 200, 350, 500, 750, 1000, 1500)
     )
     $accessFull = [System.IO.Path]::GetFullPath($AccessPath)
     $compiledFull = [System.IO.Path]::GetFullPath($CompiledCopyPath)
@@ -2533,14 +2535,144 @@ function Replace-CompiledBinaryWithBackup {
         $stagedSize = (Get-Item -LiteralPath $stagingPath).Length
         $stagedHash = (Get-FileHash -LiteralPath $stagingPath -Algorithm SHA256).Hash
         if ($stagedSize -ne $compiledSize -or -not [string]::Equals($stagedHash, $compiledHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Remove-Item -LiteralPath $backupFull -Force -ErrorAction SilentlyContinue
             throw "Refusing to replace '$accessFull': staged compiled copy failed SHA-256 verification before swap."
         }
-        try {
-            [System.IO.File]::Replace($stagingPath, $accessFull, [NullString]::Value, $true)
-        } catch [System.NotSupportedException], [System.PlatformNotSupportedException] {
-            [System.IO.File]::Copy($stagingPath, $accessFull, $true)
-            Remove-Item -LiteralPath $stagingPath -Force -ErrorAction SilentlyContinue
+
+        $swapped = $false
+        $targetWriteAttempted = $false
+        $lastIoException = $null
+        $effectiveAttempts = [Math]::Max(1, $MaxSwapAttempts)
+        for ($attempt = 1; $attempt -le $effectiveAttempts; $attempt++) {
+            try {
+                [System.IO.File]::Replace($stagingPath, $accessFull, [NullString]::Value, $true)
+                $swapped = $true
+                break
+            } catch [System.NotSupportedException], [System.PlatformNotSupportedException] {
+                $targetWriteAttempted = $true
+                [System.IO.File]::Copy($stagingPath, $accessFull, $true)
+                Remove-Item -LiteralPath $stagingPath -Force -ErrorAction SilentlyContinue
+                $swapped = $true
+                break
+            } catch {
+                $candidateEx = $_.Exception
+                while ($candidateEx -and -not ($candidateEx -is [System.IO.IOException]) -and $candidateEx.InnerException) {
+                    $candidateEx = $candidateEx.InnerException
+                }
+                $win32 = if ($candidateEx -is [System.IO.IOException]) { $candidateEx.HResult -band 0xFFFF } else { 0 }
+                if ($win32 -ne 32 -and $win32 -ne 33) {
+                    if (-not $targetWriteAttempted -and (Test-Path -LiteralPath $backupFull)) {
+                        Remove-Item -LiteralPath $backupFull -Force -ErrorAction SilentlyContinue
+                    }
+                    throw
+                }
+                $lastIoException = $candidateEx
+                if ($attempt -lt $effectiveAttempts) {
+                    $delayIndex = [Math]::Min($attempt - 1, [Math]::Max(0, $SwapRetryDelaysMs.Count - 1))
+                    $delayMs = if ($SwapRetryDelaysMs.Count -gt 0) { [int]$SwapRetryDelaysMs[$delayIndex] } else { 200 }
+                    if ($delayMs -gt 0) { Start-Sleep -Milliseconds $delayMs }
+                    continue
+                }
+            }
         }
+
+        # Fallback when an antivirus or directory watcher holds a read handle with
+        # FILE_SHARE_READ | FILE_SHARE_WRITE (allowing writes) without FILE_SHARE_DELETE
+        # (blocking Win32 ReplaceFileW): probe write compatibility first, then copy in
+        # place while protected by the verified pre-compile backup and post-write SHA-256 check.
+        if (-not $swapped) {
+            $writeAllowed = $false
+            $probeHandle = $null
+            try {
+                $probeHandle = [System.IO.File]::Open($accessFull, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite)
+                $writeAllowed = $true
+            } catch {
+                $cand = $_.Exception
+                while ($cand -and -not ($cand -is [System.IO.IOException]) -and $cand.InnerException) {
+                    $cand = $cand.InnerException
+                }
+                if ($cand -is [System.IO.IOException]) { $lastIoException = $cand }
+            } finally {
+                if ($null -ne $probeHandle) { $probeHandle.Dispose() }
+            }
+
+            if ($writeAllowed) {
+                try {
+                    $targetWriteAttempted = $true
+                    [System.IO.File]::Copy($stagingPath, $accessFull, $true)
+                    Remove-Item -LiteralPath $stagingPath -Force -ErrorAction SilentlyContinue
+                    $swapped = $true
+                } catch {
+                    $cand = $_.Exception
+                    while ($cand -and -not ($cand -is [System.IO.IOException]) -and $cand.InnerException) {
+                        $cand = $cand.InnerException
+                    }
+                    if ($cand -is [System.IO.IOException]) { $lastIoException = $cand } else { throw }
+                }
+            }
+        }
+
+        if (-not $swapped) {
+            $originalUntouched = (-not $targetWriteAttempted)
+            $restoredFromBackup = $false
+            if (Test-Path -LiteralPath $accessFull) {
+                try {
+                    $curSize = (Get-Item -LiteralPath $accessFull -ErrorAction Stop).Length
+                    $curHash = (Get-FileHash -LiteralPath $accessFull -Algorithm SHA256 -ErrorAction Stop).Hash
+                    $originalUntouched = ($curSize -eq $origSize -and [string]::Equals($curHash, $origHash, [System.StringComparison]::OrdinalIgnoreCase))
+                } catch { Write-Debug "Lock hash check skipped while exclusive lock held: $_" }
+            }
+            if (-not $originalUntouched -and (Test-Path -LiteralPath $backupFull)) {
+                try {
+                    [System.IO.File]::Copy($backupFull, $accessFull, $true)
+                    $curSize = (Get-Item -LiteralPath $accessFull -ErrorAction Stop).Length
+                    $curHash = (Get-FileHash -LiteralPath $accessFull -Algorithm SHA256 -ErrorAction Stop).Hash
+                    if ($curSize -eq $origSize -and [string]::Equals($curHash, $origHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $restoredFromBackup = $true
+                    }
+                } catch { Write-Debug "Backup restore after lock failed: $_" }
+            }
+            $keptBackupPath = $backupFull
+            if (($originalUntouched -or $restoredFromBackup) -and (Test-Path -LiteralPath $backupFull)) {
+                Remove-Item -LiteralPath $backupFull -Force -ErrorAction SilentlyContinue
+                if (-not (Test-Path -LiteralPath $backupFull)) {
+                    $keptBackupPath = $null
+                }
+            }
+            $keptBackupName = if ($null -ne $keptBackupPath) { [System.IO.Path]::GetFileName($keptBackupPath) } else { $null }
+            $preservationNote = if ($originalUntouched) {
+                "the original binary was left untouched"
+            } elseif ($restoredFromBackup) {
+                "the original binary was restored from the pre-compile backup"
+            } else {
+                "inspect the retained pre-compile backup '$keptBackupName' at '$keptBackupPath'"
+            }
+            $ioDetail = if ($null -ne $lastIoException) { [string]$lastIoException.Message } else { "file sharing or lock violation" }
+            $remediation = "The compiled copy passed verification, but another process held '$accessFull' locked across $effectiveAttempts swap attempts ($preservationNote). Check list_access_operations and close any external process holding the .accdb (never kill MSACCESS.EXE by name), then rerun compile_binary with apply:true."
+            $msg = "BINARY_REPLACE_LOCKED: Target binary '$accessFull' remained locked during final replacement after $effectiveAttempts attempts ($ioDetail); $preservationNote."
+            $structured = [ordered]@{
+                ok    = $false
+                phase = "replace"
+                error = [ordered]@{
+                    code        = "BINARY_REPLACE_LOCKED"
+                    message     = $msg
+                    remediation = $remediation
+                    details     = [ordered]@{
+                        targetPath         = $accessFull
+                        originalUntouched  = [bool]$originalUntouched
+                        restoredFromBackup = [bool]$restoredFromBackup
+                        backupPath         = $keptBackupPath
+                        backupFileName     = $keptBackupName
+                        attempts           = [int]$effectiveAttempts
+                        lastIoError        = $ioDetail
+                    }
+                }
+            }
+            $lockError = [System.InvalidOperationException]::new($msg)
+            $lockError.Data["DysflowStructuredFailure"] = $structured
+            throw $lockError
+        }
+
         $finalSize = (Get-Item -LiteralPath $accessFull).Length
         $finalHash = (Get-FileHash -LiteralPath $accessFull -Algorithm SHA256).Hash
         if ($finalSize -ne $compiledSize -or -not [string]::Equals($finalHash, $compiledHash, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -6301,7 +6433,8 @@ function Invoke-CompileBinaryAction {
         [string]$Password = "",
         [switch]$AllowStartupExecution,
         [switch]$ReadOnly,
-        [switch]$Json
+        [switch]$Json,
+        [scriptblock]$BeforeSwapHook = $null
     )
 
     if ([string]::IsNullOrWhiteSpace($AccessPath)) {
@@ -6377,7 +6510,14 @@ function Invoke-CompileBinaryAction {
             throw "ACCESS_QUIT_FAILED_EDIT_NOT_SAVED: Access did not close cleanly after compiling the sandbox copy; the original binary was left untouched."
         }
 
-        Replace-CompiledBinaryWithBackup -AccessPath $accessFull -CompiledCopyPath $sandboxPath -BackupPath $backupPath
+        try {
+            Replace-CompiledBinaryWithBackup -AccessPath $accessFull -CompiledCopyPath $sandboxPath -BackupPath $backupPath -BeforeSwapHook $BeforeSwapHook
+        } catch {
+            if ($_.Exception -and $_.Exception.Data -and $_.Exception.Data.Contains("DysflowStructuredFailure")) {
+                Write-DysflowResult -Result ([pscustomobject]$_.Exception.Data["DysflowStructuredFailure"]) -Depth 6
+            }
+            throw
+        }
         Write-DysflowResult -Result ([pscustomobject]@{
             dryRun     = $false
             compiled   = $true

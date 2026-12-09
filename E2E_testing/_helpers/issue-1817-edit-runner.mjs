@@ -58,6 +58,12 @@ function describeTimeout({ action, attempt, maxAttempts, elapsedMs, note }) {
   return note ? `${base}; ${note}` : base;
 }
 
+function isTransientClrStartupFailure(result) {
+  if (result?.status !== 4294901760 && result?.status !== -65536) return false;
+  const compactStderr = String(result?.stderr ?? "").replace(/\s+/g, "");
+  return /CLR/i.test(compactStderr) || /80004005/i.test(compactStderr);
+}
+
 export function runAccessEdit({
   spawn,
   args,
@@ -73,14 +79,24 @@ export function runAccessEdit({
   const isCreate = action === "create";
   // A timed-out create may already have written the database, so a blind retry fails with
   // "already exists" (run 40281030424). It is retried only after resetCreate removed it.
+  // A native CLR init failure (0xFFFF0000 / HRESULT 80004005) exits before PowerShell runs
+  // any script code, so retrying it is safe even for create without resetCreate.
+  const clrMaxAttempts = isCreate ? CREATE_ATTEMPTS : attempts;
   const maxAttempts = isCreate ? (resetCreate ? CREATE_ATTEMPTS : 1) : attempts;
+  const upperBound = Math.max(maxAttempts, clrMaxAttempts);
   const startedAt = now();
   let result;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = 1; attempt <= upperBound; attempt += 1) {
     result = spawn(command, args, { encoding: "utf8", windowsHide: true, timeout });
+    if (isTransientClrStartupFailure(result) && attempt < clrMaxAttempts) {
+      continue;
+    }
     if (result.error?.code !== "ETIMEDOUT") return result;
     reapTimedOut();
-    if (!isCreate) continue;
+    if (!isCreate) {
+      if (attempt < maxAttempts) continue;
+      break;
+    }
     let note;
     if (attempt < maxAttempts) {
       try {

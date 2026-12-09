@@ -226,7 +226,7 @@
   },
   "compile_binary": {
     "path": "assets/examples/compile-binary.md",
-    "sha256": "886b4357ca709cf2e3e09d9936ac8eb979688119216c854d6788a4c29959dd9f",
+    "sha256": "e01ea7c3cb7ed6bacaadefb2e050315906f3acfb313261628395a637ce6018c3",
     "needs_human_content": false
   },
   "test_vba": {
