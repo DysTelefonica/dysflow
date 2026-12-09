@@ -597,7 +597,7 @@ export const VBA_SYNC_TOOL_SCHEMAS: Record<VbaSyncToolName, JsonObjectSchema> = 
         type: "number",
         minimum: 1,
         description:
-          "Optional. Stop the sandbox Access and return VBA_TEST_STALLED with details.currentTest when no test finishes for this many milliseconds and no dialog is open. Omitted: defaults to the effective per-test timeout (project timeoutMs, or explicit timeoutMs when set; #2046), starting after sandbox copy and compile finish. Blocking dialogs (compile error, runtime error, MsgBox or other modal) are always reported.",
+          "Optional. Stop the sandbox Access and return VBA_TEST_STALLED with details.currentTest when no test finishes for this many milliseconds and no dialog is open. When omitted, each test uses the configured per-test timeout budget (#2046), starting after sandbox copy and compile finish. Blocking dialogs (compile error, runtime error, MsgBox or other modal) are always reported.",
       },
       timeoutMs: SCHEMA_PROPS.timeoutMs,
     },
