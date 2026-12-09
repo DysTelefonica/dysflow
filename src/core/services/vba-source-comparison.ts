@@ -581,7 +581,7 @@ export async function compareSourceAgainstBinary(
         truthy(params.diff),
         fileSystem,
         comparisonMode,
-        { lookup: base.lookup, agreed },
+        { lookup: base.lookup, agreed, exportWarnings },
       ),
       compareTimeoutMs,
       createVerifyCodePhaseTimeoutError({
@@ -886,6 +886,14 @@ export async function compareVbaSourceTrees(
     lookup?: VerifyBaseLookup;
     /** Receives every pair whose two sides have identical canonical hashes. */
     agreed?: VerifyBaseAgreement[];
+    /**
+     * Issue #2049 — warnings from the runner's export phase. A per-module
+     * export failure (anything other than `VBA_MODULE_NOT_FOUND`) means the
+     * binary side could not be read, never that the module is absent from the
+     * binary, so `verify_code` must withhold it from `missingInBinary` and
+     * `bulkImportable` instead of recommending `import_to_binary`.
+     */
+    exportWarnings?: readonly ExportWarning[];
   } = {},
 ): Promise<Omit<VbaVerifyResult, "operation">> {
   const moduleFilter = new Set(moduleNames.map((name) => name.toLowerCase()));
@@ -1078,12 +1086,31 @@ export async function compareVbaSourceTrees(
     }
   }
 
+  const failedExportKeys = buildFailedExportModuleKeys(base.exportWarnings);
+  const isUnverifiedBinaryExport = (moduleName: string): boolean => {
+    if (failedExportKeys.size === 0) return false;
+    const lower = moduleName.toLowerCase();
+    return (
+      failedExportKeys.has(lower) || failedExportKeys.has(lower.replace(/^(form_|report_)/, ""))
+    );
+  };
+  let unverifiedBinaryExports = 0;
+
   for (const [key, sourceFile] of sourceByKey) {
-    if (!binaryByKey.has(key)) missingInBinary.push(toComparisonEntry(sourceFile, undefined));
+    if (!binaryByKey.has(key)) {
+      if (isUnverifiedBinaryExport(sourceFile.moduleName)) {
+        unverifiedBinaryExports += 1;
+        continue;
+      }
+      missingInBinary.push(toComparisonEntry(sourceFile, undefined));
+    }
   }
 
   const hasFunctionalDifferences =
-    actionableDifferent.length > 0 || missingInSource.length > 0 || missingInBinary.length > 0;
+    actionableDifferent.length > 0 ||
+    missingInSource.length > 0 ||
+    missingInBinary.length > 0 ||
+    unverifiedBinaryExports > 0;
 
   // Resolve real version once so top-level dysflowVersion and runtimeDiagnostics agree
   const runtimeDiagnostics = buildRuntimeDiagnostics();
@@ -1135,7 +1162,11 @@ export async function compareVbaSourceTrees(
       : undefined;
 
   return {
-    ok: different.length === 0 && missingInSource.length === 0 && missingInBinary.length === 0,
+    ok:
+      different.length === 0 &&
+      missingInSource.length === 0 &&
+      missingInBinary.length === 0 &&
+      unverifiedBinaryExports === 0,
     dryRun: true,
     willModifyAccess: false,
     sourceRoot,
@@ -1163,13 +1194,16 @@ export async function compareVbaSourceTrees(
           hasFunctionalDifferences,
           actionableOk: !hasFunctionalDifferences,
           ...aggregateRecommendation(
-            countUnconfirmedAsConflicts(semanticSummary, actionableDifferent, [
-              ...missingInSource,
-              ...missingInBinary,
-            ]),
+            countUnconfirmedAsConflicts(
+              semanticSummary,
+              actionableDifferent,
+              [...missingInSource, ...missingInBinary],
+              unverifiedBinaryExports,
+            ),
             missingInSource.length,
             missingInBinary.length,
             hasFunctionalDifferences,
+            unverifiedBinaryExports,
           ),
           summaryStructured,
           // #1057 (F3) — explicit module-unit surface. Field names carry
@@ -1191,10 +1225,32 @@ export async function compareVbaSourceTrees(
               { modulesCount, linesCount: semanticLineTotals[category] ?? 0 },
             ]),
           ) as VbaSummaryUnits,
-          ...deriveBulkLists(actionableDifferent, missingInBinary, missingInSource),
+          ...deriveBulkLists(
+            actionableDifferent,
+            missingInBinary,
+            missingInSource,
+            isUnverifiedBinaryExport,
+          ),
         }
       : {}),
   };
+}
+
+function buildFailedExportModuleKeys(
+  exportWarnings: readonly ExportWarning[] | undefined,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (exportWarnings === undefined) return keys;
+  for (const warning of exportWarnings) {
+    if (!warning || typeof warning.module !== "string") continue;
+    if (warning.module === "__export__" || warning.module === "__collector__") continue;
+    if (warning.error === "VBA_MODULE_NOT_FOUND") continue;
+    const lower = warning.module.trim().toLowerCase();
+    if (lower.length === 0) continue;
+    keys.add(lower);
+    keys.add(lower.replace(/^(form_|report_)/, ""));
+  }
+  return keys;
 }
 
 /**
@@ -1207,6 +1263,7 @@ function countUnconfirmedAsConflicts(
   summary: Record<string, number>,
   actionableDifferent: readonly VbaSourceComparisonEntry[],
   missing: readonly VbaSourceComparisonEntry[],
+  unverifiedBinaryExports = 0,
 ): Record<string, number> {
   const counted = { ...summary };
   for (const entry of actionableDifferent) {
@@ -1220,6 +1277,9 @@ function countUnconfirmedAsConflicts(
   // are only missing on one side.
   if (missing.some((entry) => entry.ambiguousDocument === true)) {
     counted.bothChanged = (counted.bothChanged ?? 0) + 1;
+  }
+  if (unverifiedBinaryExports > 0) {
+    counted.bothChanged = (counted.bothChanged ?? 0) + unverifiedBinaryExports;
   }
   return counted;
 }
@@ -1238,6 +1298,7 @@ function aggregateRecommendation(
   missingInSourceCount: number,
   missingInBinaryCount: number,
   hasFunctional: boolean,
+  unverifiedBinaryExports = 0,
 ): { recommendation: string; recommendedAction: VbaRecommendation } {
   if (!hasFunctional) {
     return {
@@ -1251,6 +1312,18 @@ function aggregateRecommendation(
   const bothChanged = summary.bothChanged ?? 0;
   const wantsImport = sourceNewer > 0 || missingInBinaryCount > 0;
   const wantsExport = binaryNewer > 0 || missingInSourceCount > 0;
+  if (
+    unverifiedBinaryExports > 0 &&
+    !wantsImport &&
+    !wantsExport &&
+    bothChanged === unverifiedBinaryExports
+  ) {
+    return {
+      recommendedAction: "manual_merge",
+      recommendation:
+        "One or more modules could not be exported from the Access binary (see warnings); resolve the export warnings before syncing.",
+    };
+  }
   if (bothChanged > 0 || (wantsImport && wantsExport)) {
     return {
       recommendedAction: "manual_merge",
@@ -1311,6 +1384,7 @@ function deriveBulkLists(
   actionableDifferent: readonly VbaSourceComparisonEntry[],
   missingInBinary: readonly VbaSourceComparisonEntry[],
   missingInSource: readonly VbaSourceComparisonEntry[],
+  isUnverifiedBinaryExport: (moduleName: string) => boolean = () => false,
 ): {
   bulkImportable: string[];
   bulkImportableCount: number;
@@ -1327,7 +1401,11 @@ function deriveBulkLists(
   const keyOf = (e: VbaSourceComparisonEntry) => e.moduleName.toLowerCase();
   for (const e of [...actionableDifferent, ...missingInBinary, ...missingInSource]) {
     if (e.resolvedBy === "base") baseResolvedSet.set(keyOf(e), e.moduleName);
-    if (e.classification === "bothChanged" || e.ambiguousDocument === true) {
+    if (
+      e.classification === "bothChanged" ||
+      e.ambiguousDocument === true ||
+      isUnverifiedBinaryExport(e.moduleName)
+    ) {
       conflictedSet.add(keyOf(e));
     }
   }
