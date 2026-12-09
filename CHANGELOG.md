@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.5] - 2026-12-09
+
+### Changes
+
+- fix(vba-sync,e2e): retry compile_binary final swap on sharing violations with typed BINARY_REPLACE_LOCKED (#2053)
+
+
+
 ## [v4.8.4] - 2026-12-09
 
 ### Changes

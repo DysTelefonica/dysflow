@@ -7,7 +7,7 @@ metadata:
   version: "3.1.0"
   status: active
   last_verified: "2026-12-08"
-  last_dysflow_version: "4.8.4"
+  last_dysflow_version: "4.8.5"
   requires: "dysflow MCP >= 4.4"
   managed_by: "`dysflow install` / `dysflow update` ship this skill with the runtime; this user-owned mirror is the read-side surface and stays here for offline reference."
   scope:
