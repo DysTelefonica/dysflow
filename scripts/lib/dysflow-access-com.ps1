@@ -382,32 +382,17 @@ function Get-AccessLockFilePath {
 # INVARIANT: this function NEVER kills any process — it only closes the COM
 # object via CloseCurrentDatabase/Quit.  Unattributed process cleanup is NOT
 # performed here.
-function Close-TargetAccessDbIfOpen {
+function Ensure-RotManagerType {
     [CmdletBinding()]
-    Param(
-        [Parameter(Mandatory = $true)][string]$AccessPath
-    )
-
-    $resolved = $null
-    $rp = Resolve-Path -Path $AccessPath -ErrorAction SilentlyContinue
-    if ($rp) { $resolved = $rp.Path }
-    # Fallback: if Resolve-Path fails (OneDrive, long paths), use the raw path
-    if (-not $resolved) {
-        if (Test-Path -LiteralPath $AccessPath) { $resolved = $AccessPath }
-        else {
-            Write-Warning ("Close-TargetAccessDbIfOpen: could not resolve path: {0}" -f $AccessPath)
-            return
-        }
-    }
-
-    # Register types once per PowerShell session (Windows only)
-    if ($env:DYSFLOW_MOCK_COM -ne '1' -and -not ($IsWindows -eq $false)) {
-        if (-not ([System.Management.Automation.PSTypeName]"RotManager").Type) {
-            Add-Type -TypeDefinition @"
+    Param()
+    if ($IsWindows -eq $false) { return }
+    if (-not ([System.Management.Automation.PSTypeName]"RotManager").Type) {
+        Add-Type -TypeDefinition @"
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Threading;
 
 public class RotCloseResult {
     public bool Success;
@@ -422,7 +407,55 @@ public class RotManager {
     [DllImport("ole32.dll")]
     private static extern int CreateBindCtx(uint reserved, out IBindCtx ppbc);
 
+    public static RotCloseResult RunBoundedSta(Func<Tuple<bool, int, string>> work, int timeoutMs) {
+        Tuple<bool, int, string> workerTuple = null;
+        Exception workerError = null;
+        var thread = new Thread(() => {
+            try {
+                workerTuple = work();
+            } catch (Exception ex) {
+                workerError = ex;
+            }
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(timeoutMs)) {
+            return new RotCloseResult {
+                Success = false,
+                Error = string.Format("ROT enumeration timed out after {0}ms", timeoutMs),
+                ClosedCount = 0
+            };
+        }
+        if (workerError != null) {
+            return new RotCloseResult {
+                Success = false,
+                Error = workerError.Message,
+                ClosedCount = 0
+            };
+        }
+        if (workerTuple == null) {
+            return new RotCloseResult { Success = false, Error = "ROT worker returned null" };
+        }
+        return new RotCloseResult {
+            Success = workerTuple.Item1,
+            ClosedCount = workerTuple.Item2,
+            Error = workerTuple.Item3
+        };
+    }
+
     public static RotCloseResult CloseDatabaseIfOpen(string dbPath) {
+        return CloseDatabaseIfOpen(dbPath, 5000);
+    }
+
+    public static RotCloseResult CloseDatabaseIfOpen(string dbPath, int timeoutMs) {
+        return RunBoundedSta(() => {
+            var core = CloseDatabaseIfOpenCore(dbPath);
+            return Tuple.Create(core.Success, core.ClosedCount, core.Error);
+        }, timeoutMs);
+    }
+
+    private static RotCloseResult CloseDatabaseIfOpenCore(string dbPath) {
         var result = new RotCloseResult { Success = true };
         IRunningObjectTable rot = null;
         IEnumMoniker enumMk = null;
@@ -500,18 +533,67 @@ public class RotManager {
     }
 }
 "@
+    }
+}
+
+function Close-TargetAccessDbIfOpen {
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory = $true)][string]$AccessPath,
+        [scriptblock]$RotCloseInvoker = $null
+    )
+
+    $resolved = $null
+    $rp = Resolve-Path -Path $AccessPath -ErrorAction SilentlyContinue
+    if ($rp) { $resolved = $rp.Path }
+    # Fallback: if Resolve-Path fails (OneDrive, long paths), use the raw path
+    if (-not $resolved) {
+        if (Test-Path -LiteralPath $AccessPath) { $resolved = $AccessPath }
+        else {
+            Write-Warning ("Close-TargetAccessDbIfOpen: could not resolve path: {0}" -f $AccessPath)
+            return
+        }
+    }
+
+    # Fast-path: if no .laccdb lock file exists AND an exclusive FileShare.None
+    # read open succeeds, zero processes on the machine hold any file handle on
+    # $resolved — so no Access.Application instance in the Windows ROT can have
+    # $resolved open as CurrentDb(), avoiding cross-process STA COM RPC stalls
+    # against unrelated concurrent MSACCESS.EXE sessions.
+    $lockPath = Get-AccessLockFilePath -AccessPath $resolved
+    $hasLockFile = [bool]($lockPath -and (Test-Path -LiteralPath $lockPath))
+    $mayHaveOpenHandle = $hasLockFile
+    if (-not $mayHaveOpenHandle) {
+        $probeDbHandle = $null
+        try {
+            $probeDbHandle = [System.IO.File]::Open(
+                $resolved,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                [System.IO.FileShare]::None
+            )
+        } catch {
+            $mayHaveOpenHandle = $true
+        } finally {
+            if ($probeDbHandle) { $probeDbHandle.Dispose() }
         }
     }
 
     $closedViaRot = $false
-    if ($env:DYSFLOW_MOCK_COM -ne '1' -and -not ($IsWindows -eq $false)) {
+    $customInvokerBound = $PSBoundParameters.ContainsKey('RotCloseInvoker') -and ($null -ne $RotCloseInvoker)
+    if ($mayHaveOpenHandle -and ($customInvokerBound -or ($env:DYSFLOW_MOCK_COM -ne '1' -and -not ($IsWindows -eq $false)))) {
         try {
-            $result = [RotManager]::CloseDatabaseIfOpen($resolved)
-            if ($result.ClosedCount -gt 0) {
+            $result = if ($customInvokerBound) {
+                & $RotCloseInvoker $resolved
+            } else {
+                Ensure-RotManagerType
+                [RotManager]::CloseDatabaseIfOpen($resolved)
+            }
+            if ($result -and $result.ClosedCount -gt 0) {
                 Write-Debug ("Close-TargetAccessDbIfOpen: closed {0} COM instance(s) for: {1}" -f $result.ClosedCount, $resolved)
                 $closedViaRot = $true
             }
-            if ($result.Error) {
+            if ($result -and $result.Error) {
                 Write-Debug ("Close-TargetAccessDbIfOpen: ROT warning: {0}" -f $result.Error)
             }
         } catch { Write-Debug "Diagnostics: $_" }

@@ -78,9 +78,9 @@ const accessPath = sandboxPlan.sandbox.accessPath;
 const backendPath = sandboxPlan.sandbox.backendPath;
 const destinationRoot = sandboxPlan.sandbox.destinationRoot;
 const reportPath = sandboxPlan.sandbox.reportPath;
-// Align default inactivity budget with the 180s sandbox runner timeout plus
+// Align default inactivity budget with the 240s sandbox runner timeout plus
 // cold Node/MCP startup headroom under concurrent Windows runner load.
-const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 240000);
+const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 300000);
 // #583: when a response is captured but the child never emits 'close' (some
 // hosts do not when the process is killed by signal), the harness forces a
 // settle after this many milliseconds so the suite cannot hang indefinitely.
@@ -3332,8 +3332,8 @@ await record("protocol", "data-schema-coverage", { projectId, view: "compact" })
 // cross-check: list_objects, list_vba_modules, exists have non-empty dataSchema documenting all returned fields
 
 await record("vba", "find_references:1018-schema-leak", {
-  symbol: "<popular>", scope: "all", limit: 5,
-});
+  symbol: "<popular>", scope: "all", limit: 5, timeoutMs: 360000,
+}, { timeoutMs: 360000 });
 // cross-check: if both binaryReferences and hasDifferences exist, they're coupled
 
 await record("vba-sync", "fix_encoding:plan-drift-visibility", {

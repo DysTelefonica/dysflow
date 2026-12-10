@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.7] - 2026-12-10
+
+### Changes
+
+- fix(operations,com,e2e): deduplicate preflight process scans per cleanup pass, skip unlocked ROT enumeration with bounded STA timeout, and raise E2E sandbox timeout budget to 240s
+
+
+
 ## [v4.8.6] - 2026-12-09
 
 ### Changes

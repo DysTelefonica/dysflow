@@ -98,6 +98,18 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
     }
 
     const handledPids = new Set<number>();
+    const killedPids = new Set<number>();
+    let scannedProcessesPromise: Promise<OsProcessInfo[]> | undefined;
+    const listScannedProcesses = (scanner: ProcessScanner): Promise<OsProcessInfo[]> => {
+      if (scannedProcessesPromise === undefined) {
+        scannedProcessesPromise = withTimeout(
+          scanner.listProcesses(),
+          this.options.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS,
+        );
+        scannedProcessesPromise.catch(() => undefined);
+      }
+      return scannedProcessesPromise;
+    };
 
     for (const record of records) {
       if (!this.matchesScope(record, request)) continue;
@@ -117,11 +129,17 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
 
       if (!ELIGIBLE_STATUSES.has(record.status)) continue;
 
-      await this.cleanupRecord(record, result, handledPids);
+      await this.cleanupRecord(record, result, handledPids, killedPids, listScannedProcesses);
     }
 
     if (this.options.processScanner) {
-      await this.scanAndCleanOrphans(this.options.processScanner, request, result, handledPids);
+      await this.scanAndCleanOrphans(
+        this.options.processScanner,
+        request,
+        result,
+        handledPids,
+        listScannedProcesses,
+      );
     }
 
     return result;
@@ -143,9 +161,11 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
     record: AccessOperationRecord,
     result: AccessOperationPreflightCleanupResult,
     handledPids: Set<number>,
+    killedPids: Set<number>,
+    listScannedProcesses: (scanner: ProcessScanner) => Promise<OsProcessInfo[]>,
   ): Promise<void> {
     if (record.accessPid === null || record.processStartTime === null) {
-      await this.retireUnownedRecord(record, result, handledPids);
+      await this.retireUnownedRecord(record, result, handledPids, killedPids, listScannedProcesses);
       return;
     }
 
@@ -192,6 +212,7 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
         this.options.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS,
       );
       result.killed.push(record.accessPid);
+      killedPids.add(record.accessPid);
     } catch (error) {
       result.errors.push({
         operationId: record.operationId,
@@ -247,13 +268,11 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
     request: AccessOperationPreflightCleanupRequest,
     result: AccessOperationPreflightCleanupResult,
     handledPids: Set<number>,
+    listScannedProcesses: (scanner: ProcessScanner) => Promise<OsProcessInfo[]>,
   ): Promise<void> {
     let processes: OsProcessInfo[];
     try {
-      processes = await withTimeout(
-        scanner.listProcesses(),
-        this.options.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS,
-      );
+      processes = await listScannedProcesses(scanner);
     } catch (error) {
       result.errors.push({
         operationId: "orphan_scanner",
@@ -317,8 +336,11 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
     record: AccessOperationRecord,
     result: AccessOperationPreflightCleanupResult,
     handledPids: Set<number>,
+    killedPids: Set<number>,
+    listScannedProcesses: (scanner: ProcessScanner) => Promise<OsProcessInfo[]>,
   ): Promise<void> {
-    if (this.options.processScanner === undefined) {
+    const scanner = this.options.processScanner;
+    if (scanner === undefined) {
       result.errors.push({
         operationId: record.operationId,
         message:
@@ -329,10 +351,7 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
 
     let processes: OsProcessInfo[];
     try {
-      processes = await withTimeout(
-        this.options.processScanner.listProcesses(),
-        this.options.operationTimeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS,
-      );
+      processes = await listScannedProcesses(scanner);
     } catch (error) {
       result.errors.push({
         operationId: record.operationId,
@@ -343,6 +362,7 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
 
     const matchingProcess = processes.find(
       (process) =>
+        !killedPids.has(process.pid) &&
         process.name.toUpperCase() === "MSACCESS.EXE" &&
         process.commandLine !== undefined &&
         pathMatchesAccessPath(process.commandLine, record.accessPath),
@@ -362,6 +382,7 @@ export class AccessOperationPreflightCleanupService implements AccessOperationPr
         result,
       );
       if (!killed) return;
+      killedPids.add(matchingProcess.pid);
     }
 
     await this.markCleaned(record, result);
