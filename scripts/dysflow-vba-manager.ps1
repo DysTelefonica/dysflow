@@ -6797,6 +6797,7 @@ try {
         $session = Open-AccessDatabase -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
         # Issue #1063 — thread the plan-mode switch through to the action.
         Invoke-ExportAction -Session $session -NormalizedModules $normalizedModules -ModulesPath $ModulesPath -Json:$Json -ReadOnly:$ReadOnly
+        if ($session -and $session.CanonicalSession) { $session.CanonicalSession.EditSaved = $true }
 
     } elseif ($Action -eq "Import") {
         $session = Open-AccessDatabase -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution -RequireExclusive
@@ -6811,12 +6812,14 @@ try {
     } elseif ($Action -eq "List-Objects") {
         $session = Open-AccessDatabase -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
         Invoke-ListObjectsAction -Session $session -Json:$Json
+        if ($session -and $session.CanonicalSession) { $session.CanonicalSession.EditSaved = $true }
 
     } elseif ($Action -eq "List-VbaModules") {
         # Issue #807 (Feature 1) - per-component binary enumeration. The TS
         # service layers the source-side cross-reference on top of this.
         $session = Open-AccessDatabase -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
         Invoke-ListVbaModulesAction -Session $session -TypeFilter $TypeFilter -NamePattern $NamePattern -ApplyTypeFilter:$ApplyTypeFilter -ApplyNamePattern:$ApplyNamePattern -IncludeSource:$IncludeSource -Json:$Json
+        if ($session -and $session.CanonicalSession) { $session.CanonicalSession.EditSaved = $true }
 
     } elseif ($Action -eq "Exists") {
         if ($normalizedModules.Count -ne 1) {
@@ -6824,6 +6827,7 @@ try {
         }
         $session = Open-AccessDatabase -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
         Invoke-ExistsAction -Session $session -ModuleName $normalizedModules[0] -Json:$Json
+        if ($session -and $session.CanonicalSession) { $session.CanonicalSession.EditSaved = $true }
 
     } elseif ($Action -eq "Run-Procedure") {
         $session = Open-AccessDatabase -AccessPath $AccessPath -Password $Password -AllowStartupExecution:$AllowStartupExecution
