@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.10] - 2026-12-10
+
+### Changes
+
+- fix(com,operations,vba-sync): restore AutomationSecurity before Quit(2) with a bounded 15s COM close watchdog, harden Windows process inspection/reaping against transient CLR failures, and retry transient DCOM hangs on focused read-only verify_code exports
+
+
+
 ## [v4.8.9] - 2026-12-10
 
 ### Changes

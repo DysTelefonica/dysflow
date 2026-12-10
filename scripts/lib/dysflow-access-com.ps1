@@ -1116,7 +1116,13 @@ function Close-CanonicalAccess {
         # #1918: waits for the owned PID to exit on its own; returns $true when it did.  Default: Wait-AccessPidExit
         [scriptblock]$ExitWaitAction = { param([int]$AccessPid, [int]$TimeoutMs) Wait-AccessPidExit -AccessPid $AccessPid -TimeoutMs $TimeoutMs },
         # Checks whether a path exists (for lock-file verification).  Default: Test-Path
-        [scriptblock]$LockFileAction = { param([string]$LockPath) Test-Path -LiteralPath $LockPath -ErrorAction SilentlyContinue }
+        [scriptblock]$LockFileAction = { param([string]$LockPath) Test-Path -LiteralPath $LockPath -ErrorAction SilentlyContinue },
+        # Bounded timeout (ms) for synchronous COM close calls (CloseCurrentDatabase + AutomationSecurity + Quit).
+        # If MSACCESS.EXE wedges its STA DCOM channel during teardown, the watchdog terminates only OwnedPid
+        # so the caller unblocks immediately with 0x800706BA instead of hanging until outer process timeout.
+        [int]$CloseComTimeoutMs = 15000,
+        # Injectable watchdog kill seam (testing only; production terminates OwnedPid when it is MSACCESS).
+        [scriptblock]$WatchdogKillAction = $null
     )
 
     $access        = $Session.AccessApplication
@@ -1139,10 +1145,52 @@ function Close-CanonicalAccess {
     # teardown hung before it could be recorded.
     Write-ComCloseTrace -Step "Begin" -OwnedPid $ownedPid
 
+    $watchdogCancel = $null
+    $watchdogPs     = $null
+    $watchdogAsync  = $null
+    $watchdogState  = [hashtable]::Synchronized(@{ Fired = $false; Killed = $false; Disarmed = $false })
+    $isRealComObj   = ($null -ne $access) -and ($env:DYSFLOW_MOCK_COM -ne '1') -and [System.Runtime.InteropServices.Marshal]::IsComObject($access)
+    if ($CloseComTimeoutMs -gt 0 -and $null -ne $ownedPid -and ($isRealComObj -or $null -ne $WatchdogKillAction)) {
+        try {
+            $watchdogCancel = [System.Threading.ManualResetEventSlim]::new($false)
+            $watchdogPs = [powershell]::Create()
+            [void]$watchdogPs.AddScript({
+                param($CancelEvent, [int]$TimeoutMs, [int]$TargetPid, $State, $CustomAction)
+                try {
+                    if (-not $CancelEvent.Wait($TimeoutMs) -and -not $State.Disarmed) {
+                        $State.Fired = $true
+                        if ($null -ne $CustomAction) {
+                            try { $State.Killed = [bool](& $CustomAction $TargetPid) } catch { $State.Killed = $false }
+                        } else {
+                            try {
+                                $proc = [System.Diagnostics.Process]::GetProcessById($TargetPid)
+                                if ($null -ne $proc -and $proc.ProcessName -match '^MSACCESS') {
+                                    $proc.Kill()
+                                    $State.Killed = $true
+                                }
+                            } catch { $State.Killed = $false }
+                        }
+                    }
+                } catch {}
+            }).AddArgument($watchdogCancel).AddArgument($CloseComTimeoutMs).AddArgument([int]$ownedPid).AddArgument($watchdogState).AddArgument($WatchdogKillAction)
+            $watchdogAsync = $watchdogPs.BeginInvoke()
+        } catch {
+            Write-Debug "Close-CanonicalAccess: watchdog setup skipped: $_"
+        }
+    }
+
     try {
         # Step 2: close the database (ignore if no db was opened or already closed)
         Write-ComCloseTrace -Step "CloseCurrentDatabase" -OwnedPid $ownedPid
         try { $access.CloseCurrentDatabase() } catch { Write-Debug "Close-CanonicalAccess: CloseCurrentDatabase threw: $_" }
+
+        # Restore AutomationSecurity BEFORE Quit(2) — sending an out-of-process IDispatch setter
+        # after Quit(2) races COM apartment teardown in combase.dll (0xc0000005 / RPC deadlock).
+        try {
+            if ($null -ne $access -and $null -ne $Session.OriginalAutomationSecurity) {
+                $access.AutomationSecurity = $Session.OriginalAutomationSecurity
+            }
+        } catch { Write-Debug "Close-CanonicalAccess: AutomationSecurity restore threw: $_" }
 
         # Step 3: quit the application
         Write-ComCloseTrace -Step "Quit" -OwnedPid $ownedPid
@@ -1158,17 +1206,29 @@ function Close-CanonicalAccess {
             if ($null -eq $comException) { $comException = $_.Exception }
             $quitErrorCode    = "0x{0:X8}" -f (([int64]$comException.HResult) -band 0xFFFFFFFFL)
             $quitErrorMessage = [string]$comException.Message
-            # 0x800706BA after a saved edit: Access is already dead and the edit is persisted.
-            # Any other HRESULT, or an unsaved edit, stays a failure the caller must learn about.
-            $quitFailureTolerated = $editSaved -and (Test-ComHResult -ErrorRecord $_ -HResult 0x800706BAL)
+            # 0x800706BA after a saved edit (or after the close watchdog terminated a wedged Quit
+            # once the edit/output was already persisted): Access is gone and output is safe.
+            $quitFailureTolerated = $editSaved -and (
+                (Test-ComHResult -ErrorRecord $_ -HResult 0x800706BAL) -or [bool]$watchdogState.Fired
+            )
         }
     } finally {
-        # Restore AutomationSecurity regardless of Quit outcome
-        try {
-            if ($null -ne $access -and $null -ne $Session.OriginalAutomationSecurity) {
-                $access.AutomationSecurity = $Session.OriginalAutomationSecurity
-            }
-        } catch { Write-Debug "Close-CanonicalAccess: AutomationSecurity restore threw: $_" }
+        $watchdogState.Disarmed = $true
+        if ($null -ne $watchdogCancel) {
+            try { $watchdogCancel.Set() } catch {}
+        }
+        if ($null -ne $watchdogPs) {
+            try {
+                if ($null -ne $watchdogAsync) { [void]$watchdogPs.EndInvoke($watchdogAsync) }
+            } catch {}
+            try { $watchdogPs.Dispose() } catch {}
+        }
+        if ($null -ne $watchdogCancel) {
+            try { $watchdogCancel.Dispose() } catch {}
+        }
+        if ([bool]$watchdogState.Killed) {
+            $ownedPidKilled = $true
+        }
 
         # Step 4: release the COM callable wrapper
         try {
