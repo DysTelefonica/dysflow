@@ -1519,4 +1519,112 @@ describe("ELIGIBLE_STATUSES — single source of truth (#624 #B.2)", () => {
     expect(result.cleaned).toContain("op-pid-unknown");
     expect(killed).toEqual([]);
   });
+
+  it("enumerates processes once per cleanup pass across accumulated pid_unknown records", async () => {
+    const registry = new InMemoryAccessOperationRegistry();
+    const recordIds: string[] = [];
+    for (let index = 1; index <= 20; index += 1) {
+      const operationId = `op-pid-unknown-${index}`;
+      recordIds.push(operationId);
+      await registry.create({
+        ...baseRecord,
+        operationId,
+        status: "pid_unknown",
+        accessPid: null,
+        processStartTime: null,
+      });
+    }
+
+    let listProcessesCalls = 0;
+    const service = new AccessOperationPreflightCleanupService({
+      registry,
+      processInspector: { getProcess: async () => undefined },
+      processKiller: {
+        kill: async () => {
+          throw new Error("should not kill foreign MSACCESS");
+        },
+      },
+      processScanner: {
+        listProcesses: async (): Promise<OsProcessInfo[]> => {
+          listProcessesCalls += 1;
+          return [
+            {
+              pid: 9101,
+              name: "MSACCESS.EXE",
+              startTime: "2026-05-15T09:50:00.000Z",
+              commandLine: 'MSACCESS.EXE "C:/other-project/foreign.accdb" -Embedding',
+              mainWindowHandle: 0,
+            },
+          ];
+        },
+      },
+      clock: () => "2026-05-15T10:02:00.000Z",
+    });
+
+    const result = await service.cleanup({
+      accessPath: "C:/data/app.accdb",
+      projectRoot: "C:/repo/app",
+    });
+
+    expect(listProcessesCalls).toBe(1);
+    expect(result.errors).toEqual([]);
+    expect(result.cleaned).toEqual(recordIds);
+  });
+
+  it("retires multiple pid_unknown records after killing a single matching headless MSACCESS once", async () => {
+    const registry = new InMemoryAccessOperationRegistry();
+    await registry.create({
+      ...baseRecord,
+      operationId: "op-unowned-1",
+      status: "pid_unknown",
+      accessPid: null,
+      processStartTime: null,
+    });
+    await registry.create({
+      ...baseRecord,
+      operationId: "op-unowned-2",
+      status: "pid_unknown",
+      accessPid: null,
+      processStartTime: null,
+    });
+
+    const liveProcess: OsProcessInfo = {
+      pid: 6666,
+      name: "MSACCESS.EXE",
+      startTime: "2026-05-15T12:00:00.000Z",
+      commandLine: 'MSACCESS.EXE "C:/data/app.accdb"',
+      mainWindowHandle: 0,
+    };
+    let listProcessesCalls = 0;
+    const killed: number[] = [];
+    const service = new AccessOperationPreflightCleanupService({
+      registry,
+      processInspector: {
+        getProcess: async (pid) => (killed.includes(pid) ? undefined : liveProcess),
+      },
+      processKiller: {
+        kill: async (pid) => {
+          killed.push(pid);
+        },
+      },
+      processScanner: {
+        listProcesses: async (): Promise<OsProcessInfo[]> => {
+          listProcessesCalls += 1;
+          return [liveProcess];
+        },
+      },
+      clock: () => "2026-05-15T10:02:00.000Z",
+    });
+
+    const result = await service.cleanup({
+      accessPath: "C:/data/app.accdb",
+      projectRoot: "C:/repo/app",
+    });
+
+    expect(listProcessesCalls).toBe(1);
+    expect(killed).toEqual([6666]);
+    expect(result.killed).toEqual([6666]);
+    expect(result.cleaned).toEqual(["op-unowned-1", "op-unowned-2"]);
+    expect(result.errors).toEqual([]);
+  });
 });

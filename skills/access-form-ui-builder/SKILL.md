@@ -6,7 +6,7 @@ metadata:
   author: "gentleman-programming"
   version: "1.5"
   last_updated: "2026-10-26"
-  last_dysflow_version: "4.8.6"
+  last_dysflow_version: "4.8.7"
   requires_dysflow: ">=2.6.0"
 ---
 
