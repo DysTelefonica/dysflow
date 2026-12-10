@@ -3282,7 +3282,7 @@ await record("vba-introspection", "get_procedure:binary-databasePath-redirect", 
 });
 await record("vba-introspection", "get_procedure:binary-real-accdb", {
   projectId, module: existingModuleName, procedure: "BorrarContenidoCarpeta", source: "binary",
-  accessPath, allowExternalAccessPath: true, timeoutMs: 180_000,
+  accessPath, allowExternalAccessPath: true, timeoutMs: 240_000,
 });
 await record("vba-introspection", "get_procedure", {
   projectId,

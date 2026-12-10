@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.8] - 2026-12-10
+
+### Changes
+
+- fix(e2e): raise external Access edit default timeout to 180s and align remaining E2E sub-suite timeout budgets to >=240s under concurrent Access runner contention
+
+
+
 ## [v4.8.7] - 2026-12-10
 
 ### Changes

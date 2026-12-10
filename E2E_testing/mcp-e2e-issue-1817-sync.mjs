@@ -137,14 +137,14 @@ export async function runIssue1817SyncJourney({
       });
       await onChild(child.pid);
       try {
-        await runMcpSession({ child, timeoutMs: 240000, run: async ({ callTool }) => {
+        await runMcpSession({ child, timeoutMs: 300000, run: async ({ callTool }) => {
           payload(await callTool("bootstrap", { cwd: caseRoot }));
           payload(await callTool("schema", { view: "index" }));
           for (const name of ["export_modules", "import_modules", "sync_binary"]) {
             payload(await callTool("describe_tool", { name }));
           }
           const common = { cwd: caseRoot, accessPath: join(caseRoot, "Fixture.accdb"),
-            moduleNames: [form, klass], apply: true, timeoutMs: 180000 };
+            moduleNames: [form, klass], apply: true, timeoutMs: 240000 };
           const exportTo = async (destinationRoot) => payload(await callTool("export_modules", {
             ...common, destinationRoot, implements_check: "export_overwrites_source_precheck",
             confirmedRequiresConfirmation: true,
