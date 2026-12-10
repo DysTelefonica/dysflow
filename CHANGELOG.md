@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.9] - 2026-12-10
+
+### Changes
+
+- perf(vba-sync): eliminate O(N^2) AllForms/AllReports/DAO COM catalog re-enumerations during VBA export by fast-pathing Type 1/2 components and memoizing Get-AccessObjectNames per export pass
+
+
+
 ## [v4.8.8] - 2026-12-10
 
 ### Changes

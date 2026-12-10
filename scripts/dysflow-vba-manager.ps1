@@ -3068,6 +3068,13 @@ function Get-ComponentFolder {
     $name = if ($ModuleName) { $ModuleName } else { $Component.Name }
     if ($name -match "^Form_|^frm") { return "forms" }
     if ($name -match "^Report_") { return "reports" }
+    # Standard (.bas, Type=1) and class (.cls, Type=2) VBE components are never Access Form/Report
+    # documents; classify them directly to avoid O(N) AllForms/AllReports/DAO COM walks per module.
+    if ($Component) {
+        $t = $Component.Type
+        if ($t -eq 1) { return "modules" }
+        if ($t -eq 2) { return "classes" }
+    }
     if ($AccessApplication) {
         $info = Resolve-AccessObjectInfo -AccessApplication $AccessApplication -ModuleName $name
         if ($info.Exists) {
@@ -3077,8 +3084,6 @@ function Get-ComponentFolder {
     }
     if ($Component) {
         $t = $Component.Type
-        if ($t -eq 1) { return "modules" }
-        if ($t -eq 2) { return "classes" }
         if ($t -eq 100) { return "forms" }
         if ($t -eq 3) { return "forms" }
     }
@@ -3090,6 +3095,11 @@ function Get-ComponentExtension {
     $name = if ($ModuleName) { $ModuleName } else { $Component.Name }
     if ($name -match "^Form_|^frm") { return ".form.txt" }
     if ($name -match "^Report_") { return ".report.txt" }
+    if ($Component) {
+        $t = $Component.Type
+        if ($t -eq 1) { return ".bas" }
+        if ($t -eq 2) { return ".cls" }
+    }
     if ($AccessApplication) {
         $info = Resolve-AccessObjectInfo -AccessApplication $AccessApplication -ModuleName $name
         if ($info.Exists) {
@@ -3099,8 +3109,6 @@ function Get-ComponentExtension {
     }
     if ($Component) {
         $t = $Component.Type
-        if ($t -eq 1) { return ".bas" }
-        if ($t -eq 2) { return ".cls" }
         if ($t -eq 100) { return ".form.txt" }
         if ($t -eq 3) { return ".form.txt" }
     }
@@ -3675,13 +3683,21 @@ function Get-AccessObjectNames {
         [Parameter(Mandatory = $true)][ValidateSet("Forms", "Reports")] [string]$Kind
     )
 
+    $exportCache = $script:ActiveExportObjectNamesCache
+    if ($null -ne $exportCache -and $null -ne $AccessApplication -and [object]::ReferenceEquals($exportCache.App, $AccessApplication)) {
+        if ($null -ne $exportCache[$Kind]) {
+            return @($exportCache[$Kind])
+        }
+    }
+
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $result = New-Object System.Collections.Generic.List[string]
     $allObjects = $null
     try {
         $allObjects = if ($Kind -eq "Forms") { $AccessApplication.CurrentProject.AllForms } else { $AccessApplication.CurrentProject.AllReports }
         if ($null -ne $allObjects) {
-            for ($i = 0; $i -lt $allObjects.Count; $i++) {
+            $allObjectsCount = [int]$allObjects.Count
+            for ($i = 0; $i -lt $allObjectsCount; $i++) {
                 $obj = $allObjects.Item($i)
                 try {
                     if ($obj -and $obj.Name) {
@@ -3715,7 +3731,8 @@ function Get-AccessObjectNames {
             $container = $containers.Item($Kind)
             if ($null -ne $container -and $null -ne $container.Documents) {
                 $documents = $container.Documents
-                for ($i = 0; $i -lt $documents.Count; $i++) {
+                $documentsCount = [int]$documents.Count
+                for ($i = 0; $i -lt $documentsCount; $i++) {
                     $doc = $documents.Item($i)
                     try {
                         if ($doc -and $doc.Name) {
@@ -3738,7 +3755,11 @@ function Get-AccessObjectNames {
         if ($db) { try { [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($db) | Out-Null } catch { Write-Debug "Diagnostics: $_" } }
     }
 
-    return @($result | Sort-Object -Unique)
+    $sortedResult = @($result | Sort-Object -Unique)
+    if ($null -ne $exportCache -and $null -ne $AccessApplication -and [object]::ReferenceEquals($exportCache.App, $AccessApplication)) {
+        $exportCache[$Kind] = $sortedResult
+    }
+    return $sortedResult
 }
 
 function Merge-DocumentModuleObjectNames {
@@ -5765,6 +5786,13 @@ function Invoke-ExportAction {
         throw $message
     }
 
+    $previousExportObjectNamesCache = $script:ActiveExportObjectNamesCache
+    $script:ActiveExportObjectNamesCache = @{
+        App     = $Session.AccessApplication
+        Forms   = $null
+        Reports = $null
+    }
+    try {
     $vbProject  = $Session.VbProject
     & $stopIfSessionDied "the first VBComponents access"
     try {
@@ -6023,6 +6051,9 @@ function Invoke-ExportAction {
         Write-Status -Message ("OK Export plan (readOnly) completado ({0} planned)" -f $planned.Count) -Color Green
     } else {
         Write-Status -Message ("OK Export completado ({0})" -f $exported.Count) -Color Green
+    }
+    } finally {
+        $script:ActiveExportObjectNamesCache = $previousExportObjectNamesCache
     }
 }
 
