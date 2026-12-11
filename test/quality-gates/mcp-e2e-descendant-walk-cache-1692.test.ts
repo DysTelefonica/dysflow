@@ -48,6 +48,23 @@ describe("descendant walk snapshot cache (#1692)", () => {
     ).toBe(1);
   });
 
+  it("timestamps the snapshot after a slow (>750ms) synchronous probe returns so consecutive checks still hit the cache", () => {
+    let probes = 0;
+    const slowProbe = () => {
+      probes += 1;
+      vi.advanceTimersByTime(2_500);
+      return TABLE;
+    };
+
+    walkDescendantsPids(100, slowProbe);
+    walkDescendantsPids(200, slowProbe);
+
+    expect(
+      probes,
+      "a 2.5s synchronous PowerShell probe must remain valid for 750ms after it completes instead of expiring before returning",
+    ).toBe(1);
+  });
+
   it("still answers correctly from the shared snapshot", () => {
     const probe = () => TABLE;
 

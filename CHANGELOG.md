@@ -1,5 +1,13 @@
 # Changelog
 
+## [v4.8.11] - 2026-12-11
+
+### Changes
+
+- fix(ci,e2e): raise release and manual Access E2E workflow timeout-minutes from 300 to 480, fix descendant-walk snapshot TTL timestamping after slow synchronous CIM probes, project 4 Win32_Process fields, and deduplicate per-record zombie walks and describe_tool cold-boots
+
+
+
 ## [v4.8.10] - 2026-12-10
 
 ### Changes

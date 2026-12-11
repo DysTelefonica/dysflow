@@ -510,7 +510,7 @@ async function callMcp(method, params = {}, options = {}) {
       closeWatchdogMs: options.closeWatchdogMs ?? closeWatchdogMs,
     }).then((result) => ({ ...result, spawnedAtMs: ownPidSpawnTimes.get(childPid) }));
   } finally {
-    if (childPid && !isOwnPidAlive(childPid)) {
+    if (childPid && !options.managedByRecord && !isOwnPidAlive(childPid)) {
       suiteOwnPids.delete(childPid);
       await resumeController.clearOwnedPid(childPid);
     }
@@ -679,7 +679,8 @@ async function recordRecoveryTokenTrioJourney() {
 // zombie check; vitest imports the same helper with fakes to pin the
 // contract (test/quality-gates/mcp-e2e-stop-on-fail.test.ts).
 const recordCtx = {
-  callMcp,
+  callMcp: (method, params, options) =>
+    callMcp(method, params, { ...options, managedByRecord: true }),
   suiteOwnPids,
   rows: { push: appendUnchecked, at: (...args) => rows.at(...args) },
   waitForNoOwnPids,
@@ -706,6 +707,9 @@ async function record(area, tool, args = {}, options = {}) {
       args: effectiveArgs,
       options: frictionScenario.options,
     });
+    if (result.childPid && !suiteOwnPids.has(result.childPid)) {
+      await resumeController.clearOwnedPid(result.childPid);
+    }
     const toolRow = rows.slice(rowStart).find((row) => row.tool === tool);
     if (toolRow && !toolRow.pass && hasUnknownMutatingPostcondition(area, tool, effectiveArgs)) {
       toolRow.failureClass = "safety-critical";
@@ -1275,12 +1279,19 @@ function resolveEnvelopeFrictionScenario(tool, args, options) {
 }
 
 const resultContractCoverage = new Set();
+const describeToolCache = new Map();
 
 async function recordContract(area, tool, args = {}, options = {}, coverage = []) {
-  const descriptionResult = await callMcp("tools/call", {
-    name: "describe_tool",
-    arguments: { name: tool },
-  });
+  let descriptionResult = describeToolCache.get(tool);
+  if (descriptionResult === undefined) {
+    descriptionResult = await callMcp("tools/call", {
+      name: "describe_tool",
+      arguments: { name: tool },
+    });
+    if (!descriptionResult.isError && !descriptionResult.timedOut) {
+      describeToolCache.set(tool, descriptionResult);
+    }
+  }
   const executionResult = await record(area, tool, args, options);
   let contractError;
   try {
