@@ -147,6 +147,20 @@ describe("descendant walk probe (#1690)", () => {
     expect(getDescendantWalkDiagnostics()).toEqual({ available: true, reason: null });
   });
 
+  it("projects only the 4 required Win32_Process properties so CIM avoids 800-process PEB CommandLine reads", () => {
+    let capturedArgs: string[] = [];
+    const table = ['"ProcessId","ParentProcessId"', '"200","100"'].join("\r\n");
+    const spawn = (_command: string, args: string[]) => {
+      capturedArgs = args;
+      return { status: 0, stdout: table, stderr: "", error: undefined };
+    };
+
+    runProcessTableProbe({ spawn });
+
+    const commandText = capturedArgs.join(" ");
+    expect(commandText).toContain("-Property ProcessId,ParentProcessId,Name,CreationDate");
+  });
+
   it("marks descendant walk unavailable when ETIMEDOUT persists across all attempts", () => {
     let calls = 0;
     const spawn = () => {

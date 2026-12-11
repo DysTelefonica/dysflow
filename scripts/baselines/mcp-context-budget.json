@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "runtime": {
-    "version": "4.8.10",
-    "commit": "7322823fe81b3ef1735bce821353e683a98e5e94",
+    "version": "4.8.11",
+    "commit": "e08056e621b887c32f5673cb86c02069468e54b9",
     "runtimePath": "dist/cli/index.js"
   },
   "toolCount": 73,
@@ -419,8 +419,8 @@
   },
   "baseline": {
     "generatedFrom": {
-      "version": "4.8.10",
-      "commit": "7322823fe81b3ef1735bce821353e683a98e5e94",
+      "version": "4.8.11",
+      "commit": "e08056e621b887c32f5673cb86c02069468e54b9",
       "runtimePath": "dist/cli/index.js"
     }
   }

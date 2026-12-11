@@ -134,11 +134,15 @@ jobs:
     # its last scenarios when the 60-minute limit cancelled it. Retain every
     # assertion and allow completion headroom. For v4.7.0 (run 47329567286,
     # 2026-12-05) the battery was still passing after 1h44m when the
-    # 120-minute limit cancelled it, and for v4.7.4 (run 47831047372,
+    # 120-minute limit cancelled it, for v4.7.4 (run 47831047372,
     # 2026-12-07) 173 scenarios and all four issue-1817 journeys had passed
     # with zero failures when the 180-minute limit cancelled the tail under
-    # concurrent Windows runner load, so the limit is now 300 minutes.
-    timeout-minutes: 300
+    # concurrent Windows runner load, and for v4.8.10 (run 48626484613,
+    # 2026-12-10) 87 scenarios, all four issue-1817 journeys, and the full
+    # 142-module vba-sync passes had succeeded with zero failures when the
+    # 300-minute limit cancelled the tail under concurrent runner load, so
+    # the limit is now 480 minutes.
+    timeout-minutes: 480
 
     permissions:
       contents: read
