@@ -22,7 +22,9 @@ describe("release E2E authority documentation (#1528)", () => {
 
     expect(e2e).toContain("if: startsWith(github.ref, 'refs/tags/v')");
     expect(e2e).toContain("run: pnpm test:e2e:mcp:release");
-    expect(publication).toContain("needs: [build, quality-authority, e2e-validation]");
+    expect(publication).toContain(
+      "needs: [build, quality-authority, check-e2e-receipt, e2e-validation]",
+    );
 
     for (const policy of [agents, checklist]) {
       expect(policy).toContain("sole heavy release E2E authority");

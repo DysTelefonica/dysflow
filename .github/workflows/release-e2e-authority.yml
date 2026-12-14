@@ -1,0 +1,94 @@
+# yamllint disable rule:line-length
+name: Release E2E Authority
+
+# Pre-tag release E2E authority on `main` (#2080).
+# Runs the full Access E2E battery once, collects all ordinary failures in a
+# single pass, and publishes a verifiable receipt artifact bound to the exact
+# executable Git tree hash (`src/`, `scripts/`, `E2E_testing/`, dependency
+# declarations, and `pnpm-lock.yaml`). `release.yml` verifies this receipt
+# fail-closed so metadata-only release tag stamps promote without repeating
+# the multi-hour Access COM battery.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-e2e-authority
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-authority:
+    name: Pre-tag Release E2E Authority (Windows self-hosted)
+    if: github.ref == 'refs/heads/main'
+    runs-on: dysflow-e2e
+    timeout-minutes: 480
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pre-stage E2E fixtures
+        shell: pwsh
+        env:
+          FIXTURES_SOURCE: ${{ vars.DYSFLOW_FIXTURES_SOURCE }}
+        run: |
+          $source = $env:FIXTURES_SOURCE
+          if ([string]::IsNullOrWhiteSpace($source)) {
+            Write-Error "::error::DYSFLOW_FIXTURES_SOURCE is required and must point to the runner-owned test fixture directory."
+            exit 1
+          }
+          $db1 = Join-Path $source 'NoConformidades.accdb'
+          $db2 = Join-Path $source 'NoConformidades_Datos.accdb'
+          foreach ($db in @($db1, $db2)) {
+            if (-not (Test-Path -LiteralPath $db)) {
+              Write-Error "::error::E2E fixture not found: $db."
+              exit 1
+            }
+          }
+          New-Item -ItemType Directory -Path 'E2E_testing' -Force | Out-Null
+          Copy-Item -LiteralPath $db1 -Destination 'E2E_testing\NoConformidades.accdb' -Force
+          Copy-Item -LiteralPath $db2 -Destination 'E2E_testing\NoConformidades_Datos.accdb' -Force
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          pnpm config set store-dir "$GITHUB_WORKSPACE/.pnpm-store"
+          pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Install throwaway test runtime (Windows)
+        shell: pwsh
+        env:
+          DYSFLOW_RUNTIME_MARKER_PATH: ${{ runner.temp }}/dysflow-e2e-runtime.marker
+        run: node dist/cli/index.js install --runtime-dir .\\test-runtime --no-tui --exclude opencode,claude,codex,cursor,pi
+
+      - name: Run full E2E battery
+        shell: pwsh
+        env:
+          ACCESS_VBA_PASSWORD: ${{ secrets.ACCESS_VBA_PASSWORD }}
+        run: pnpm test:e2e:mcp:release
+
+      - name: Emit executable tree-hash E2E receipt
+        id: receipt
+        shell: pwsh
+        run: node .github/scripts/release-tree-hash-receipt.mjs emit
+
+      - name: Upload executable tree-hash E2E receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.receipt.outputs.artifact_name }}
+          path: ${{ steps.receipt.outputs.receipt_path }}
+          if-no-files-found: error
+          retention-days: 30
