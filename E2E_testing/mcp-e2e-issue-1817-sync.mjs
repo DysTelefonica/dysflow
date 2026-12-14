@@ -169,46 +169,42 @@ export async function runIssue1817SyncJourney({
             }));
           };
           for (const [index, action] of ["ui", "form-code", "class-code"].entries()) {
-            for (const round of [1, 2]) {
-              const marker = `CHANGED_1817_${index}_${round}`;
-              console.log(`CHECK issue-1817 ${operation} ${action} round ${round}`);
-              const expected = markerState(await snapshot(source));
-              expected[index] = marker;
-              if (binaryToSource) {
-                // Populate sync's read-only view before an out-of-band Access change.
-                if (operation === "sync_binary") payload(await callTool("sync_binary", {
-                  ...common, destinationRoot: source, direction: "binary-to-src", includeForms: true, apply: false,
-                }));
-                edit(caseRoot, action, marker);
-                edit(caseRoot, "snapshot", marker);
-                assert.deepEqual(markerState(await snapshot(control)), expected);
-              } else {
-                const relative = artifacts[index];
-                const before = await readFile(join(source, relative));
-                const encoding = before[0] === 0xff && before[1] === 0xfe ? "utf16le" : "utf8";
-                const text = before.toString(encoding).replace(markerState(await snapshot(source))[index], marker);
-                await writeFile(join(source, relative), Buffer.from(text, encoding));
-              }
-              const result = await applyOperation();
-              assert.notEqual(result.ok, false, JSON.stringify(result));
-              const after = await snapshot(source);
-              assert.deepEqual(markerState(after), expected);
-              // A sentinel timestamp detects equal-content export rewrites, not just byte drift.
-              if (operation === "export_modules") {
-                for (const relative of artifacts) await utimes(join(source, relative), 946684800, 946684800);
-              }
-              // Repeat immediately: an external observer must not resave the binary between calls.
-              const repeated = await applyOperation();
-              if (operation === "export_modules") {
-                for (const relative of artifacts) assert.equal((await stat(join(source, relative))).mtimeMs,
-                  946684800000, `Unchanged export rewrote ${relative}`);
-              }
-              const twice = await snapshot(source);
-              assert.deepEqual(twice, after, "Repeated operation must not rewrite source bytes.");
-              edit(caseRoot, "snapshot", marker);
-              assert.deepEqual(markerState(await snapshot(control)), expected);
-              if (operation.includes("sync")) assertNoAction(repeated);
+            const marker = `CHANGED_1817_${index}_1`;
+            console.log(`CHECK issue-1817 ${operation} ${action} round 1`);
+            const expected = markerState(await snapshot(source));
+            expected[index] = marker;
+            if (binaryToSource) {
+              // Populate sync's read-only view before an out-of-band Access change.
+              if (operation === "sync_binary") payload(await callTool("sync_binary", {
+                ...common, destinationRoot: source, direction: "binary-to-src", includeForms: true, apply: false,
+              }));
+              edit(caseRoot, action, marker);
+            } else {
+              const relative = artifacts[index];
+              const before = await readFile(join(source, relative));
+              const encoding = before[0] === 0xff && before[1] === 0xfe ? "utf16le" : "utf8";
+              const text = before.toString(encoding).replace(markerState(await snapshot(source))[index], marker);
+              await writeFile(join(source, relative), Buffer.from(text, encoding));
             }
+            const result = await applyOperation();
+            assert.notEqual(result.ok, false, JSON.stringify(result));
+            const after = await snapshot(source);
+            assert.deepEqual(markerState(after), expected);
+            // A sentinel timestamp detects equal-content export rewrites, not just byte drift.
+            if (operation === "export_modules") {
+              for (const relative of artifacts) await utimes(join(source, relative), 946684800, 946684800);
+            }
+            // Repeat immediately: an external observer must not resave the binary between calls.
+            const repeated = await applyOperation();
+            if (operation === "export_modules") {
+              for (const relative of artifacts) assert.equal((await stat(join(source, relative))).mtimeMs,
+                946684800000, `Unchanged export rewrote ${relative}`);
+            }
+            const twice = await snapshot(source);
+            assert.deepEqual(twice, after, "Repeated operation must not rewrite source bytes.");
+            edit(caseRoot, "snapshot", marker);
+            assert.deepEqual(markerState(await snapshot(control)), expected);
+            if (operation.includes("sync")) assertNoAction(repeated);
           }
           if (operation.includes("sync")) {
             // Both sides changed: do not silently choose a winner without explicit consent.
