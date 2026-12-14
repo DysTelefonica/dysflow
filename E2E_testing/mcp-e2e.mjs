@@ -1854,13 +1854,10 @@ try {
   console.log(`FAIL\tverify_code:semantic-fields\t0ms\t${rows.at(-1).summary}`);
 }
 // verify_code single-module: the unified tool covers the old compare_module via a moduleNames filter.
-// Same 240s budget as the pass above — even a single-module call opens a
-// snapshot of the 131-component fixture, exports, runs semantic diff, and
-// serializes the per-module diff payload under shared-runner load.
-const singleModuleResult = await record("vba-sync", "verify_code", { ...ctx, moduleNames: [existingModuleName], diff: true, timeoutMs: 240000 }, { timeoutMs: 240000 });
-// Validate the unified single-module response shape, including the aggregated recommendation.
+// diagnostic:true above already enables diff:true and emits the unified single-module shape
+// (operation, ok, recommendedAction) plus summaryStructured and bulkImportable (#2081).
 try {
-  const smData = (payloadOf(singleModuleResult) ?? {});
+  const smData = (payloadOf(verifyResult) ?? {});
   const hasModuleFields = smData.operation === "verify_code" && "ok" in smData && "recommendedAction" in smData;
   addResult({ area: "vba-sync", tool: "verify_code:single-module-shape", pass: hasModuleFields, expected: "operation=verify_code+ok+recommendedAction present", ms: 0, summary: hasModuleFields ? "verify_code single-module shape valid" : `missing fields in: ${Object.keys(smData).join(",")}` });
   console.log(`${hasModuleFields ? "PASS" : "FAIL"}\tverify_code:single-module-shape\t0ms\t${rows.at(-1).summary}`);
@@ -1870,18 +1867,8 @@ try {
 }
 
 // Round 5 / PR5 (v2.4.0) — verify_code returns bulkImportable as a drop-in
-// for import_modules. This is the real consumer flow: the fleet consumer
-// (expedientes round 5) reads verify_code.summaryStructured + bulkImportable
-// + bulkExportable, and passes bulkImportable straight to import_modules
-// without re-filtering actionableDifferent on its side. The E2E exercises
-// the full chain on the live NoConformidades.accdb fixture.
-//
-// DEFERRED in this environment: the frontend .accdb fixture is not present
-// in the working tree (only .bak-* snapshots of the backend). The block is
-// wired and ready to run as soon as the fixture is restored — see the
-// fixture copy loop at the top of this file (the "Missing E2E fixture"
-// guard at line ~63). Marked pass:true so the absence does NOT fail the
-// suite; the mem_save observation records the deferral.
+// for import_modules. Reuse the focused verify_code payload above instead of
+// repeating a third 142-module whole-project export on the unchanged fixture (#2081).
 let bulkImportableFlowPass = true;
 let bulkImportableFlowSummary = "DEFERRED: frontend .accdb fixture not present in working tree; will run when NoConformidades.accdb is restored. The block below is wired and ready.";
 {
@@ -1890,8 +1877,7 @@ let bulkImportableFlowSummary = "DEFERRED: frontend .accdb fixture not present i
   })();
   if (frontendFixturePresent) {
     try {
-      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 600000 }, { timeoutMs: 600000 });
-      const verifyData = (payloadOf(wholeProjectVerify) ?? {});
+      const verifyData = (payloadOf(verifyResult) ?? {});
       const structuredPresent =
         verifyData.summaryStructured &&
         Array.isArray(verifyData.bulkImportable) &&
@@ -1899,10 +1885,6 @@ let bulkImportableFlowSummary = "DEFERRED: frontend .accdb fixture not present i
       const bulkDropIn = Array.isArray(verifyData.bulkImportable)
         ? verifyData.bulkImportable
         : [];
-      // The drop-in is only meaningful if there is something to import AND
-      // we are not in a manual_merge state (manual_merge keeps bulkImportable
-      // populated for the sourceNewer slice; the assertion only checks the
-      // drop-in shape is well-formed, not that the list is non-empty).
       const hasWellFormedDropIn =
         Array.isArray(bulkDropIn) &&
         bulkDropIn.every((name) => typeof name === "string") &&
