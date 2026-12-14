@@ -34,9 +34,9 @@ const timedOut: Outcome = {
 };
 
 describe("issue #1898: Access edit timeout and bounded retry", () => {
-  it("keeps the current 60 s default when no override is set", () => {
-    expect(DEFAULT_EDIT_TIMEOUT_MS).toBe(60000);
-    expect(resolveEditTimeoutMs({})).toBe(60000);
+  it("defaults to a 180 s budget under concurrent Windows runner load when no override is set", () => {
+    expect(DEFAULT_EDIT_TIMEOUT_MS).toBe(180000);
+    expect(resolveEditTimeoutMs({})).toBe(180000);
   });
 
   it("reads the timeout from DYSFLOW_E2E_ACCESS_EDIT_TIMEOUT_MS", () => {

@@ -75,14 +75,42 @@ export function buildAccessProcessQueryScript(
   );
 }
 
+const POWERSHELL_TRANSIENT_MAX_ATTEMPTS = 3;
+const POWERSHELL_TRANSIENT_RETRY_DELAY_MS = 120;
+
+function isTimeoutExecError(error: unknown): boolean {
+  if (error === null || typeof error !== "object") return false;
+  const record = error as { code?: unknown; killed?: unknown; message?: unknown };
+  if (record.code === "ETIMEDOUT" || record.killed === true) return true;
+  return typeof record.message === "string" && record.message.includes("ETIMEDOUT");
+}
+
+async function execPowerShellWithTransientRetry(script: string): Promise<{ stdout: string }> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= POWERSHELL_TRANSIENT_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      return await execFileAsync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        { windowsHide: true, timeout: PROCESS_INSPECTOR_TIMEOUT_MS },
+      );
+    } catch (error) {
+      lastError = error;
+      if (isTimeoutExecError(error) || attempt >= POWERSHELL_TRANSIENT_MAX_ATTEMPTS) {
+        throw error;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, POWERSHELL_TRANSIENT_RETRY_DELAY_MS * attempt),
+      );
+    }
+  }
+  throw lastError;
+}
+
 export class WindowsMsAccessProcessInspector implements ProcessInspector {
   async getProcess(pid: number): Promise<OsProcessInfo | undefined> {
     const script = buildAccessProcessQueryScript(`ProcessId=${pid}`, `MSACCESS`, pid);
-    const { stdout } = await execFileAsync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      { windowsHide: true, timeout: PROCESS_INSPECTOR_TIMEOUT_MS },
-    );
+    const { stdout } = await execPowerShellWithTransientRetry(script);
     const processes = normalizeProcessList(stdout);
     return processes[0];
   }
@@ -93,11 +121,25 @@ export class WindowsProcessKiller implements ProcessKiller {
     if (!Number.isSafeInteger(pid) || pid <= 0) {
       throw new Error("Process id must be a positive safe integer.");
     }
-    await execFileAsync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", `Stop-Process -Id ${pid} -Force`],
-      { windowsHide: true, timeout: PROCESS_INSPECTOR_TIMEOUT_MS },
-    );
+    try {
+      await execFileAsync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", `Stop-Process -Id ${pid} -Force`],
+        { windowsHide: true, timeout: PROCESS_INSPECTOR_TIMEOUT_MS },
+      );
+    } catch (psError) {
+      // Under heavy multi-agent memory/desktop-heap contention, powershell.exe can fail .NET CLR
+      // startup (0xFFFF0000 / 0x80004005). Fall back to native Win32 taskkill.exe so owned Access
+      // processes are still reaped reliably without CLR initialization.
+      try {
+        await execFileAsync("taskkill.exe", ["/F", "/PID", String(pid)], {
+          windowsHide: true,
+          timeout: PROCESS_INSPECTOR_TIMEOUT_MS,
+        });
+      } catch {
+        throw psError;
+      }
+    }
   }
 }
 
@@ -106,11 +148,7 @@ export class WindowsMsAccessProcessScanner implements ProcessScanner {
     if (process.platform !== "win32") return [];
 
     const script = buildAccessProcessQueryScript(`Name='MSACCESS.EXE'`, `MSACCESS`);
-    const { stdout } = await execFileAsync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      { windowsHide: true, timeout: PROCESS_INSPECTOR_TIMEOUT_MS },
-    );
+    const { stdout } = await execPowerShellWithTransientRetry(script);
     return normalizeProcessList(stdout);
   }
 }

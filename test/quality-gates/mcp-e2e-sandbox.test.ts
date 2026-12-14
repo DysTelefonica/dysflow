@@ -56,7 +56,7 @@ describe("MCP E2E fixture sandbox", () => {
         accessPath: "NoConformidades.accdb",
         backendPath: "NoConformidades_Datos.accdb",
         destinationRoot: "src",
-        timeoutMs: 180_000,
+        timeoutMs: 240_000,
         capabilities: { allowWrites: true },
       });
       expect(

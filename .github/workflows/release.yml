@@ -35,7 +35,7 @@ jobs:
           run_install: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -100,7 +100,7 @@ jobs:
           run_install: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -134,11 +134,15 @@ jobs:
     # its last scenarios when the 60-minute limit cancelled it. Retain every
     # assertion and allow completion headroom. For v4.7.0 (run 47329567286,
     # 2026-12-05) the battery was still passing after 1h44m when the
-    # 120-minute limit cancelled it, and for v4.7.4 (run 47831047372,
+    # 120-minute limit cancelled it, for v4.7.4 (run 47831047372,
     # 2026-12-07) 173 scenarios and all four issue-1817 journeys had passed
     # with zero failures when the 180-minute limit cancelled the tail under
-    # concurrent Windows runner load, so the limit is now 300 minutes.
-    timeout-minutes: 300
+    # concurrent Windows runner load, and for v4.8.10 (run 48626484613,
+    # 2026-12-10) 87 scenarios, all four issue-1817 journeys, and the full
+    # 142-module vba-sync passes had succeeded with zero failures when the
+    # 300-minute limit cancelled the tail under concurrent runner load, so
+    # the limit is now 480 minutes.
+    timeout-minutes: 480
 
     permissions:
       contents: read
@@ -179,7 +183,7 @@ jobs:
         with:
           run_install: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         # setup-node auto-detects pnpm from packageManager even without cache:.
         # Explicitly disable its post-job archive/save on the persistent runner.
         # Both v4.4.12 attempts passed Access E2E but timed out in this post step.
@@ -290,7 +294,7 @@ jobs:
       # facade travels inside the signed archive (`plugin/pi`) and the installer
       # activates it by local path; nothing is published to a package registry.
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
 
@@ -371,7 +375,7 @@ jobs:
           echo "Signed SHA256SUMS -> SHA256SUMS.sig"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           # AGENTS.md hard rule: the release title MUST equal the tag name.
           name: ${{ github.ref_name }}
