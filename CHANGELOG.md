@@ -1,5 +1,53 @@
 # Changelog
 
+## [v4.8.11] - 2026-12-11
+
+### Changes
+
+- fix(ci,e2e): raise release and manual Access E2E workflow timeout-minutes from 300 to 480, fix descendant-walk snapshot TTL timestamping after slow synchronous CIM probes, project 4 Win32_Process fields, and deduplicate per-record zombie walks and describe_tool cold-boots
+
+
+
+## [v4.8.10] - 2026-12-10
+
+### Changes
+
+- fix(com,operations,vba-sync): restore AutomationSecurity before Quit(2) with a bounded 15s COM close watchdog, harden Windows process inspection/reaping against transient CLR failures, and retry transient DCOM hangs on focused read-only verify_code exports
+
+
+
+## [v4.8.9] - 2026-12-10
+
+### Changes
+
+- perf(vba-sync): eliminate O(N^2) AllForms/AllReports/DAO COM catalog re-enumerations during VBA export by fast-pathing Type 1/2 components and memoizing Get-AccessObjectNames per export pass
+
+
+
+## [v4.8.8] - 2026-12-10
+
+### Changes
+
+- fix(e2e): raise external Access edit default timeout to 180s and align remaining E2E sub-suite timeout budgets to >=240s under concurrent Access runner contention
+
+
+
+## [v4.8.7] - 2026-12-10
+
+### Changes
+
+- fix(operations,com,e2e): deduplicate preflight process scans per cleanup pass, skip unlocked ROT enumeration with bounded STA timeout, and raise E2E sandbox timeout budget to 240s
+
+
+
+## [v4.8.6] - 2026-12-09
+
+### Changes
+
+- chore(e2e): raise 142-module whole-project E2E export timeouts to 600s (#2048)
+
+
+
 ## [v4.8.5] - 2026-12-09
 
 ### Changes

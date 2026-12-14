@@ -382,32 +382,17 @@ function Get-AccessLockFilePath {
 # INVARIANT: this function NEVER kills any process — it only closes the COM
 # object via CloseCurrentDatabase/Quit.  Unattributed process cleanup is NOT
 # performed here.
-function Close-TargetAccessDbIfOpen {
+function Ensure-RotManagerType {
     [CmdletBinding()]
-    Param(
-        [Parameter(Mandatory = $true)][string]$AccessPath
-    )
-
-    $resolved = $null
-    $rp = Resolve-Path -Path $AccessPath -ErrorAction SilentlyContinue
-    if ($rp) { $resolved = $rp.Path }
-    # Fallback: if Resolve-Path fails (OneDrive, long paths), use the raw path
-    if (-not $resolved) {
-        if (Test-Path -LiteralPath $AccessPath) { $resolved = $AccessPath }
-        else {
-            Write-Warning ("Close-TargetAccessDbIfOpen: could not resolve path: {0}" -f $AccessPath)
-            return
-        }
-    }
-
-    # Register types once per PowerShell session (Windows only)
-    if ($env:DYSFLOW_MOCK_COM -ne '1' -and -not ($IsWindows -eq $false)) {
-        if (-not ([System.Management.Automation.PSTypeName]"RotManager").Type) {
-            Add-Type -TypeDefinition @"
+    Param()
+    if ($IsWindows -eq $false) { return }
+    if (-not ([System.Management.Automation.PSTypeName]"RotManager").Type) {
+        Add-Type -TypeDefinition @"
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Threading;
 
 public class RotCloseResult {
     public bool Success;
@@ -422,7 +407,55 @@ public class RotManager {
     [DllImport("ole32.dll")]
     private static extern int CreateBindCtx(uint reserved, out IBindCtx ppbc);
 
+    public static RotCloseResult RunBoundedSta(Func<Tuple<bool, int, string>> work, int timeoutMs) {
+        Tuple<bool, int, string> workerTuple = null;
+        Exception workerError = null;
+        var thread = new Thread(() => {
+            try {
+                workerTuple = work();
+            } catch (Exception ex) {
+                workerError = ex;
+            }
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(timeoutMs)) {
+            return new RotCloseResult {
+                Success = false,
+                Error = string.Format("ROT enumeration timed out after {0}ms", timeoutMs),
+                ClosedCount = 0
+            };
+        }
+        if (workerError != null) {
+            return new RotCloseResult {
+                Success = false,
+                Error = workerError.Message,
+                ClosedCount = 0
+            };
+        }
+        if (workerTuple == null) {
+            return new RotCloseResult { Success = false, Error = "ROT worker returned null" };
+        }
+        return new RotCloseResult {
+            Success = workerTuple.Item1,
+            ClosedCount = workerTuple.Item2,
+            Error = workerTuple.Item3
+        };
+    }
+
     public static RotCloseResult CloseDatabaseIfOpen(string dbPath) {
+        return CloseDatabaseIfOpen(dbPath, 5000);
+    }
+
+    public static RotCloseResult CloseDatabaseIfOpen(string dbPath, int timeoutMs) {
+        return RunBoundedSta(() => {
+            var core = CloseDatabaseIfOpenCore(dbPath);
+            return Tuple.Create(core.Success, core.ClosedCount, core.Error);
+        }, timeoutMs);
+    }
+
+    private static RotCloseResult CloseDatabaseIfOpenCore(string dbPath) {
         var result = new RotCloseResult { Success = true };
         IRunningObjectTable rot = null;
         IEnumMoniker enumMk = null;
@@ -500,18 +533,67 @@ public class RotManager {
     }
 }
 "@
+    }
+}
+
+function Close-TargetAccessDbIfOpen {
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory = $true)][string]$AccessPath,
+        [scriptblock]$RotCloseInvoker = $null
+    )
+
+    $resolved = $null
+    $rp = Resolve-Path -Path $AccessPath -ErrorAction SilentlyContinue
+    if ($rp) { $resolved = $rp.Path }
+    # Fallback: if Resolve-Path fails (OneDrive, long paths), use the raw path
+    if (-not $resolved) {
+        if (Test-Path -LiteralPath $AccessPath) { $resolved = $AccessPath }
+        else {
+            Write-Warning ("Close-TargetAccessDbIfOpen: could not resolve path: {0}" -f $AccessPath)
+            return
+        }
+    }
+
+    # Fast-path: if no .laccdb lock file exists AND an exclusive FileShare.None
+    # read open succeeds, zero processes on the machine hold any file handle on
+    # $resolved — so no Access.Application instance in the Windows ROT can have
+    # $resolved open as CurrentDb(), avoiding cross-process STA COM RPC stalls
+    # against unrelated concurrent MSACCESS.EXE sessions.
+    $lockPath = Get-AccessLockFilePath -AccessPath $resolved
+    $hasLockFile = [bool]($lockPath -and (Test-Path -LiteralPath $lockPath))
+    $mayHaveOpenHandle = $hasLockFile
+    if (-not $mayHaveOpenHandle) {
+        $probeDbHandle = $null
+        try {
+            $probeDbHandle = [System.IO.File]::Open(
+                $resolved,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                [System.IO.FileShare]::None
+            )
+        } catch {
+            $mayHaveOpenHandle = $true
+        } finally {
+            if ($probeDbHandle) { $probeDbHandle.Dispose() }
         }
     }
 
     $closedViaRot = $false
-    if ($env:DYSFLOW_MOCK_COM -ne '1' -and -not ($IsWindows -eq $false)) {
+    $customInvokerBound = $PSBoundParameters.ContainsKey('RotCloseInvoker') -and ($null -ne $RotCloseInvoker)
+    if ($mayHaveOpenHandle -and ($customInvokerBound -or ($env:DYSFLOW_MOCK_COM -ne '1' -and -not ($IsWindows -eq $false)))) {
         try {
-            $result = [RotManager]::CloseDatabaseIfOpen($resolved)
-            if ($result.ClosedCount -gt 0) {
+            $result = if ($customInvokerBound) {
+                & $RotCloseInvoker $resolved
+            } else {
+                Ensure-RotManagerType
+                [RotManager]::CloseDatabaseIfOpen($resolved)
+            }
+            if ($result -and $result.ClosedCount -gt 0) {
                 Write-Debug ("Close-TargetAccessDbIfOpen: closed {0} COM instance(s) for: {1}" -f $result.ClosedCount, $resolved)
                 $closedViaRot = $true
             }
-            if ($result.Error) {
+            if ($result -and $result.Error) {
                 Write-Debug ("Close-TargetAccessDbIfOpen: ROT warning: {0}" -f $result.Error)
             }
         } catch { Write-Debug "Diagnostics: $_" }
@@ -1034,7 +1116,13 @@ function Close-CanonicalAccess {
         # #1918: waits for the owned PID to exit on its own; returns $true when it did.  Default: Wait-AccessPidExit
         [scriptblock]$ExitWaitAction = { param([int]$AccessPid, [int]$TimeoutMs) Wait-AccessPidExit -AccessPid $AccessPid -TimeoutMs $TimeoutMs },
         # Checks whether a path exists (for lock-file verification).  Default: Test-Path
-        [scriptblock]$LockFileAction = { param([string]$LockPath) Test-Path -LiteralPath $LockPath -ErrorAction SilentlyContinue }
+        [scriptblock]$LockFileAction = { param([string]$LockPath) Test-Path -LiteralPath $LockPath -ErrorAction SilentlyContinue },
+        # Bounded timeout (ms) for synchronous COM close calls (CloseCurrentDatabase + AutomationSecurity + Quit).
+        # If MSACCESS.EXE wedges its STA DCOM channel during teardown, the watchdog terminates only OwnedPid
+        # so the caller unblocks immediately with 0x800706BA instead of hanging until outer process timeout.
+        [int]$CloseComTimeoutMs = 15000,
+        # Injectable watchdog kill seam (testing only; production terminates OwnedPid when it is MSACCESS).
+        [scriptblock]$WatchdogKillAction = $null
     )
 
     $access        = $Session.AccessApplication
@@ -1057,10 +1145,52 @@ function Close-CanonicalAccess {
     # teardown hung before it could be recorded.
     Write-ComCloseTrace -Step "Begin" -OwnedPid $ownedPid
 
+    $watchdogCancel = $null
+    $watchdogPs     = $null
+    $watchdogAsync  = $null
+    $watchdogState  = [hashtable]::Synchronized(@{ Fired = $false; Killed = $false; Disarmed = $false })
+    $isRealComObj   = ($null -ne $access) -and ($env:DYSFLOW_MOCK_COM -ne '1') -and [System.Runtime.InteropServices.Marshal]::IsComObject($access)
+    if ($CloseComTimeoutMs -gt 0 -and $null -ne $ownedPid -and ($isRealComObj -or $null -ne $WatchdogKillAction)) {
+        try {
+            $watchdogCancel = [System.Threading.ManualResetEventSlim]::new($false)
+            $watchdogPs = [powershell]::Create()
+            [void]$watchdogPs.AddScript({
+                param($CancelEvent, [int]$TimeoutMs, [int]$TargetPid, $State, $CustomAction)
+                try {
+                    if (-not $CancelEvent.Wait($TimeoutMs) -and -not $State.Disarmed) {
+                        $State.Fired = $true
+                        if ($null -ne $CustomAction) {
+                            try { $State.Killed = [bool](& $CustomAction $TargetPid) } catch { $State.Killed = $false }
+                        } else {
+                            try {
+                                $proc = [System.Diagnostics.Process]::GetProcessById($TargetPid)
+                                if ($null -ne $proc -and $proc.ProcessName -match '^MSACCESS') {
+                                    $proc.Kill()
+                                    $State.Killed = $true
+                                }
+                            } catch { $State.Killed = $false }
+                        }
+                    }
+                } catch {}
+            }).AddArgument($watchdogCancel).AddArgument($CloseComTimeoutMs).AddArgument([int]$ownedPid).AddArgument($watchdogState).AddArgument($WatchdogKillAction)
+            $watchdogAsync = $watchdogPs.BeginInvoke()
+        } catch {
+            Write-Debug "Close-CanonicalAccess: watchdog setup skipped: $_"
+        }
+    }
+
     try {
         # Step 2: close the database (ignore if no db was opened or already closed)
         Write-ComCloseTrace -Step "CloseCurrentDatabase" -OwnedPid $ownedPid
         try { $access.CloseCurrentDatabase() } catch { Write-Debug "Close-CanonicalAccess: CloseCurrentDatabase threw: $_" }
+
+        # Restore AutomationSecurity BEFORE Quit(2) — sending an out-of-process IDispatch setter
+        # after Quit(2) races COM apartment teardown in combase.dll (0xc0000005 / RPC deadlock).
+        try {
+            if ($null -ne $access -and $null -ne $Session.OriginalAutomationSecurity) {
+                $access.AutomationSecurity = $Session.OriginalAutomationSecurity
+            }
+        } catch { Write-Debug "Close-CanonicalAccess: AutomationSecurity restore threw: $_" }
 
         # Step 3: quit the application
         Write-ComCloseTrace -Step "Quit" -OwnedPid $ownedPid
@@ -1076,17 +1206,29 @@ function Close-CanonicalAccess {
             if ($null -eq $comException) { $comException = $_.Exception }
             $quitErrorCode    = "0x{0:X8}" -f (([int64]$comException.HResult) -band 0xFFFFFFFFL)
             $quitErrorMessage = [string]$comException.Message
-            # 0x800706BA after a saved edit: Access is already dead and the edit is persisted.
-            # Any other HRESULT, or an unsaved edit, stays a failure the caller must learn about.
-            $quitFailureTolerated = $editSaved -and (Test-ComHResult -ErrorRecord $_ -HResult 0x800706BAL)
+            # 0x800706BA after a saved edit (or after the close watchdog terminated a wedged Quit
+            # once the edit/output was already persisted): Access is gone and output is safe.
+            $quitFailureTolerated = $editSaved -and (
+                (Test-ComHResult -ErrorRecord $_ -HResult 0x800706BAL) -or [bool]$watchdogState.Fired
+            )
         }
     } finally {
-        # Restore AutomationSecurity regardless of Quit outcome
-        try {
-            if ($null -ne $access -and $null -ne $Session.OriginalAutomationSecurity) {
-                $access.AutomationSecurity = $Session.OriginalAutomationSecurity
-            }
-        } catch { Write-Debug "Close-CanonicalAccess: AutomationSecurity restore threw: $_" }
+        $watchdogState.Disarmed = $true
+        if ($null -ne $watchdogCancel) {
+            try { $watchdogCancel.Set() } catch {}
+        }
+        if ($null -ne $watchdogPs) {
+            try {
+                if ($null -ne $watchdogAsync) { [void]$watchdogPs.EndInvoke($watchdogAsync) }
+            } catch {}
+            try { $watchdogPs.Dispose() } catch {}
+        }
+        if ($null -ne $watchdogCancel) {
+            try { $watchdogCancel.Dispose() } catch {}
+        }
+        if ([bool]$watchdogState.Killed) {
+            $ownedPidKilled = $true
+        }
 
         # Step 4: release the COM callable wrapper
         try {

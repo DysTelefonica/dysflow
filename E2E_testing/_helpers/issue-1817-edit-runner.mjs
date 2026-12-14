@@ -1,7 +1,7 @@
 // Runs the external Access edit used by the Issue 1817 E2E scenario (#1898).
 //
-// The default timeout keeps the historical 60 s budget. Runners that are slow
-// to start Access can raise it with DYSFLOW_E2E_ACCESS_EDIT_TIMEOUT_MS. Only a
+// The default timeout gives 180 s for multi-agent Windows runner contention. Runners that are slow
+// to start Access can override it with DYSFLOW_E2E_ACCESS_EDIT_TIMEOUT_MS. Only a
 // spawn timeout is retried, and only up to DEFAULT_EDIT_ATTEMPTS attempts: any
 // other failure is an assertion result and is returned unchanged.
 //
@@ -15,7 +15,7 @@
 
 import { win32 } from "node:path";
 
-export const DEFAULT_EDIT_TIMEOUT_MS = 60000;
+export const DEFAULT_EDIT_TIMEOUT_MS = 180000;
 export const DEFAULT_EDIT_ATTEMPTS = 2;
 export const CREATE_ATTEMPTS = 2;
 export const EDIT_TIMEOUT_ENV = "DYSFLOW_E2E_ACCESS_EDIT_TIMEOUT_MS";

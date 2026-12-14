@@ -251,7 +251,7 @@ export async function record(ctx, { area, tool, args = {}, options = {} }) {
 // #1899: the projection also carries Name and the creation time (Unix ms), so the same
 // snapshot tells a reused PID and a stale ParentProcessId link from the call's own processes.
 const DESCENDANT_PROBE_SCRIPT =
-  "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name," +
+  "Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate | Select-Object ProcessId,ParentProcessId,Name," +
   "@{n='CreationMs';e={if ($_.CreationDate) {([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}}}" +
   " | ConvertTo-Csv -NoTypeInformation";
 const DESCENDANT_PROBE_ARGS = [
@@ -398,7 +398,7 @@ function readProcessTable(probeFn) {
   }
   try {
     const table = String(probeFn());
-    processTableSnapshot = { table, takenAt: now };
+    processTableSnapshot = { table, takenAt: Date.now() };
     return table;
   } catch (error) {
     // Record the FIRST reason only: the suite reports the degradation once per

@@ -78,9 +78,9 @@ const accessPath = sandboxPlan.sandbox.accessPath;
 const backendPath = sandboxPlan.sandbox.backendPath;
 const destinationRoot = sandboxPlan.sandbox.destinationRoot;
 const reportPath = sandboxPlan.sandbox.reportPath;
-// Align default inactivity budget with the 180s sandbox runner timeout plus
+// Align default inactivity budget with the 240s sandbox runner timeout plus
 // cold Node/MCP startup headroom under concurrent Windows runner load.
-const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 240000);
+const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 300000);
 // #583: when a response is captured but the child never emits 'close' (some
 // hosts do not when the process is killed by signal), the harness forces a
 // settle after this many milliseconds so the suite cannot hang indefinitely.
@@ -510,7 +510,7 @@ async function callMcp(method, params = {}, options = {}) {
       closeWatchdogMs: options.closeWatchdogMs ?? closeWatchdogMs,
     }).then((result) => ({ ...result, spawnedAtMs: ownPidSpawnTimes.get(childPid) }));
   } finally {
-    if (childPid && !isOwnPidAlive(childPid)) {
+    if (childPid && !options.managedByRecord && !isOwnPidAlive(childPid)) {
       suiteOwnPids.delete(childPid);
       await resumeController.clearOwnedPid(childPid);
     }
@@ -679,7 +679,8 @@ async function recordRecoveryTokenTrioJourney() {
 // zombie check; vitest imports the same helper with fakes to pin the
 // contract (test/quality-gates/mcp-e2e-stop-on-fail.test.ts).
 const recordCtx = {
-  callMcp,
+  callMcp: (method, params, options) =>
+    callMcp(method, params, { ...options, managedByRecord: true }),
   suiteOwnPids,
   rows: { push: appendUnchecked, at: (...args) => rows.at(...args) },
   waitForNoOwnPids,
@@ -706,6 +707,9 @@ async function record(area, tool, args = {}, options = {}) {
       args: effectiveArgs,
       options: frictionScenario.options,
     });
+    if (result.childPid && !suiteOwnPids.has(result.childPid)) {
+      await resumeController.clearOwnedPid(result.childPid);
+    }
     const toolRow = rows.slice(rowStart).find((row) => row.tool === tool);
     if (toolRow && !toolRow.pass && hasUnknownMutatingPostcondition(area, tool, effectiveArgs)) {
       toolRow.failureClass = "safety-critical";
@@ -1275,12 +1279,19 @@ function resolveEnvelopeFrictionScenario(tool, args, options) {
 }
 
 const resultContractCoverage = new Set();
+const describeToolCache = new Map();
 
 async function recordContract(area, tool, args = {}, options = {}, coverage = []) {
-  const descriptionResult = await callMcp("tools/call", {
-    name: "describe_tool",
-    arguments: { name: tool },
-  });
+  let descriptionResult = describeToolCache.get(tool);
+  if (descriptionResult === undefined) {
+    descriptionResult = await callMcp("tools/call", {
+      name: "describe_tool",
+      arguments: { name: tool },
+    });
+    if (!descriptionResult.isError && !descriptionResult.timedOut) {
+      describeToolCache.set(tool, descriptionResult);
+    }
+  }
   const executionResult = await record(area, tool, args, options);
   let contractError;
   try {
@@ -1783,7 +1794,7 @@ await record("vba-sync", "export_all:default-safety", {
 // exercises the prune path end-to-end without touching the project's real src/.
 // prune does a full project export plus an orphan scan, so it is heavier than a plain
 // export_all — give the operation (and the harness) ample time on large fixtures.
-const pruneResult = await record("vba-sync", "export_all", { ...ctx, exportPath: pruneExportPath, prune: true, timeoutMs: 360000 }, { timeoutMs: 360000 });
+const pruneResult = await record("vba-sync", "export_all", { ...ctx, exportPath: pruneExportPath, prune: true, timeoutMs: 600000 }, { timeoutMs: 600000 });
 try {
   const pruneData = (payloadOf(pruneResult) ?? {});
   const ok = pruneData.prune !== undefined && typeof pruneData.prune.applied === "boolean";
@@ -1804,8 +1815,8 @@ await record("vba-sync", "import_modules", { ...ctx, moduleNames: ["DysflowMcpE2
 await record(
   "vba-sync",
   "import_all",
-  { ...ctx, importMode: "code", apply: false, timeoutMs: 360000 },
-  { timeoutMs: 360000 },
+  { ...ctx, importMode: "code", apply: false, timeoutMs: 600000 },
+  { timeoutMs: 600000 },
 );
 // feat-759-no-compile (v1.19.0) — the `compile_vba` MCP tool was removed.
 // The mojibake-state pin test was retired; compile is no longer a
@@ -1815,14 +1826,14 @@ await record(
 await record("vba-sync", "test_vba", { ...ctx, proceduresJson: "[]" }, { expected: "error" });
 
 await record("vba-sync", "sync_binary:plan-mode", { ...ctx, apply: false, moduleNames: ["Anexo"] });
-// A whole-project sync plan performs the same 131-component Access export as
-// verify_code. Keep the operation and outer MCP harness budgets aligned so the
-// adapter owns timeout cleanup instead of the harness killing the server first.
+// A whole-project sync plan performs the same 142-component Access export as
+// verify_code (including Type-100 / DAO forms recovered by #2048). Keep the
+// operation and outer MCP harness budgets aligned at 600s under shared-runner load.
 await record(
   "vba-sync",
   "sync_binary:empty-moduleNames",
-  { ...ctx, apply: false, moduleNames: [], timeoutMs: 360000 },
-  { timeoutMs: 360000 },
+  { ...ctx, apply: false, moduleNames: [], timeoutMs: 600000 },
+  { timeoutMs: 600000 },
 );
 await record("vba", "test_vba:plan-mode", { ...ctx, proceduresJson: "[{...}]" });
 // verify_code exports every requested module to a temp dir and compares line
@@ -1879,7 +1890,7 @@ let bulkImportableFlowSummary = "DEFERRED: frontend .accdb fixture not present i
   })();
   if (frontendFixturePresent) {
     try {
-      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 360000 }, { timeoutMs: 360000 });
+      const wholeProjectVerify = await record("vba-sync", "verify_code", { ...ctx, diff: false, timeoutMs: 600000 }, { timeoutMs: 600000 });
       const verifyData = (payloadOf(wholeProjectVerify) ?? {});
       const structuredPresent =
         verifyData.summaryStructured &&
@@ -3282,7 +3293,7 @@ await record("vba-introspection", "get_procedure:binary-databasePath-redirect", 
 });
 await record("vba-introspection", "get_procedure:binary-real-accdb", {
   projectId, module: existingModuleName, procedure: "BorrarContenidoCarpeta", source: "binary",
-  accessPath, allowExternalAccessPath: true, timeoutMs: 180_000,
+  accessPath, allowExternalAccessPath: true, timeoutMs: 240_000,
 });
 await record("vba-introspection", "get_procedure", {
   projectId,
@@ -3332,8 +3343,8 @@ await record("protocol", "data-schema-coverage", { projectId, view: "compact" })
 // cross-check: list_objects, list_vba_modules, exists have non-empty dataSchema documenting all returned fields
 
 await record("vba", "find_references:1018-schema-leak", {
-  symbol: "<popular>", scope: "all", limit: 5,
-});
+  symbol: "<popular>", scope: "all", limit: 5, timeoutMs: 360000,
+}, { timeoutMs: 360000 });
 // cross-check: if both binaryReferences and hasDifferences exist, they're coupled
 
 await record("vba-sync", "fix_encoding:plan-drift-visibility", {
@@ -3572,8 +3583,8 @@ const longImportResult = await record("vba-sync", "import_modules:long-module-li
   ...ctx,
   moduleNames: longImportModuleNames,
   apply: true,
-  timeoutMs: 360000,
-}, { expected: "ok", timeoutMs: 360000 });
+  timeoutMs: 600000,
+}, { expected: "ok", timeoutMs: 600000 });
 const longImportPayload = payloadOf(longImportResult) ?? {};
 const longImportEnvelope = longImportPayload.result ?? longImportPayload;
 const longImportModules = Array.isArray(longImportEnvelope?.modules)

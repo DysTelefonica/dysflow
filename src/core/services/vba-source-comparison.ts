@@ -411,7 +411,7 @@ export async function compareSourceAgainstBinary(
   // Issue #1890 — an agreement this run records is dated to its start, so any
   // write that invalidates the base during the run voids it.
   const observedAt = new Date();
-  const tempExportRoot = await fileSystem.mkdtemp(
+  let tempExportRoot = await fileSystem.mkdtemp(
     resolve(fileSystem.tmpdir(), "dysflow-vba-verify-"),
   );
   const deadlineMs = Date.now() + effectiveTimeoutMs;
@@ -443,30 +443,86 @@ export async function compareSourceAgainstBinary(
     // the committed .accdb even for an export. Export from a disposable copy so
     // the original file stays byte-identical. A missing database has nothing to
     // protect: the runner reports it.
-    const exportAccessPath = await snapshotAccessDatabase(target.data.accessPath, fileSystem, {
+    let exportAccessPath = await snapshotAccessDatabase(target.data.accessPath, fileSystem, {
       onCreated: (dir) => {
         snapshotRoot = dir;
       },
     });
-    const exportTimeoutMs = phaseTimeoutBeforeDeadline(deadlineMs);
-    const request = {
+    // Focused read-only exports (<= 10 modules) with a generous budget (>= 180 s) reserve half of
+    // the budget on Attempt 1 so a rare transient DCOM / CLR hang in Access can be reaped and
+    // retried once against a fresh disposable snapshot before returning VBA_MANAGER_TIMEOUT.
+    const canRetryTransientExport =
+      effectiveTimeoutMs >= 180_000 && requestedModules.length > 0 && requestedModules.length <= 10;
+    const initialRemainingMs = phaseTimeoutBeforeDeadline(deadlineMs);
+    let exportTimeoutMs = canRetryTransientExport
+      ? Math.min(initialRemainingMs, Math.floor(effectiveTimeoutMs * 0.5))
+      : initialRemainingMs;
+    const buildExportRequest = (
+      attemptDestinationRoot: string,
+      attemptAccessPath: string | undefined,
+      attemptTimeoutMs: number,
+    ) => ({
       scriptPath: ctx.scriptPath,
       action: "Export",
-      accessPath: exportAccessPath,
-      destinationRoot: tempExportRoot,
+      accessPath: attemptAccessPath,
+      destinationRoot: attemptDestinationRoot,
       moduleNames: requestedModules,
       moduleNamesProvided: requestedModules.length > 0,
       password,
       json: true,
       extra: {},
-      timeoutMs: exportTimeoutMs,
+      timeoutMs: attemptTimeoutMs,
       env:
         password === undefined
           ? undefined
           : { DYSFLOW_ACCESS_PASSWORD: password, ACCESS_VBA_PASSWORD: password },
-    };
+    });
 
-    const result = await ctx.runVbaManager(request);
+    let result = await ctx.runVbaManager(
+      buildExportRequest(tempExportRoot, exportAccessPath, exportTimeoutMs),
+    );
+    const isTransientClrExit =
+      !result.timedOut && (result.exitCode === 4294901760 || result.exitCode === -65536);
+    if (canRetryTransientExport && (result.timedOut || isTransientClrExit)) {
+      const midCleanupBudgetMs = cleanupTimeoutBeforeDeadline(deadlineMs);
+      const midCleanup = await withPhaseTimeout(
+        reapOrphanedAccessOnTimeout(() => ctx.runPreflightCleanup(target.data)),
+        midCleanupBudgetMs,
+        createVerifyCodePhaseTimeoutError({
+          phase: "cleanup",
+          moduleNames: requestedModules,
+          operationTimeoutMs: effectiveTimeoutMs,
+          phaseTimeoutMs: midCleanupBudgetMs,
+        }),
+      );
+      if (midCleanup.ok) {
+        preflightDiagnostics.push(...midCleanup.data);
+      }
+      const retryTimeoutMs = phaseTimeoutBeforeDeadline(deadlineMs);
+      if (retryTimeoutMs >= 30_000) {
+        if (snapshotRoot !== undefined) {
+          await fileSystem
+            .rm(snapshotRoot, { recursive: true, force: true })
+            .catch(() => undefined);
+          snapshotRoot = undefined;
+        }
+        await fileSystem
+          .rm(tempExportRoot, { recursive: true, force: true })
+          .catch(() => undefined);
+        tempExportRoot = await fileSystem.mkdtemp(
+          resolve(fileSystem.tmpdir(), "dysflow-vba-verify-"),
+        );
+        exportAccessPath = await snapshotAccessDatabase(target.data.accessPath, fileSystem, {
+          onCreated: (dir) => {
+            snapshotRoot = dir;
+          },
+        });
+        exportTimeoutMs = retryTimeoutMs;
+        result = await ctx.runVbaManager(
+          buildExportRequest(tempExportRoot, exportAccessPath, exportTimeoutMs),
+        );
+      }
+    }
     const secrets = [password].filter((secret): secret is string => Boolean(secret));
     if (result.timedOut) {
       const timeoutError = createDysflowError(

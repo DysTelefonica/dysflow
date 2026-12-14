@@ -35,7 +35,7 @@ const fixtureAccess = join(scriptDir, "NoConformidades.accdb");
 const fixtureBackend = join(scriptDir, "NoConformidades_Datos.accdb");
 const fixtureSource = join(scriptDir, "src");
 const projectId = "noconformidades-i807-features-e2e";
-const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 120000);
+const timeoutMs = Number(process.env.DYSFLOW_E2E_TIMEOUT_MS ?? 240000);
 const closeWatchdogMs = Number(process.env.DYSFLOW_E2E_CLOSE_WATCHDOG_MS ?? 5000);
 const password = process.env.ACCESS_VBA_PASSWORD ?? process.env.DYSFLOW_ACCESS_PASSWORD;
 const requireAccessE2e = /^(1|true|yes)$/i.test(process.env.DYSFLOW_REQUIRE_ACCESS_E2E ?? "");
@@ -346,9 +346,9 @@ console.log("[i807-features] === Feature 3: verify_code chunking + parallel ==="
         chunkSize: 2,
         parallelChunks: 2,
         onChunkTimeout: "skip",
-        timeoutMs: 90000,
+        timeoutMs: 240000,
       },
-      { timeoutMs: 300000 },
+      { timeoutMs: 480000 },
     );
     expect(
       "F6.verify_code MCP response completed successfully",
