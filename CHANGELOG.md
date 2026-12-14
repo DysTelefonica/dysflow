@@ -1,5 +1,15 @@
 # Changelog
 
+## [v4.8.12] - 2026-12-14
+
+### Changes
+
+- feat(ci): decouple pre-tag Access E2E validation via deterministic executable tree-hash receipt verification (#2080, #2084)
+- perf(e2e): cut redundant issue-1817 Access COM rounds/snapshots and duplicate vba-sync verify_code exports (#2081, #2083)
+- chore(deps): update softprops/action-gh-release (3.0.5), actions/setup-node (7.2.0), @biomejs/biome (2.6.10), @types/node (26.6.11), vite (8.4.1), and typebox (1.4.8) (#2069–#2074)
+
+
+
 ## [v4.8.11] - 2026-12-11
 
 ### Changes
