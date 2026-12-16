@@ -1497,6 +1497,7 @@ export async function collectVbaSourceFiles(
   root: string,
   moduleFilter: ReadonlySet<string>,
   fileSystem: ComparisonFileSystemPort,
+  requireComplete = false,
 ): Promise<VbaSourceComparisonFile[]> {
   const files: VbaSourceComparisonFile[] = [];
   async function visit(directory: string): Promise<void> {
@@ -1504,7 +1505,7 @@ export async function collectVbaSourceFiles(
     try {
       entries = await fileSystem.readdir(directory);
     } catch (err) {
-      if (isMissingPathError(err)) {
+      if (!requireComplete && isMissingPathError(err)) {
         entries = [];
       } else {
         // Non-ENOENT readdir failures (EACCES, EPERM, EBUSY, EMFILE, …) are
@@ -1532,7 +1533,13 @@ export async function collectVbaSourceFiles(
       const fileType = vbaSourceFileType(entry.name);
       if (fileType === undefined) continue;
       const documentPrefix = documentPrefixForFile(root, directory, fileType);
-      const vbaName = await resolveVbaModuleName(fileSystem, path, fileType, entry.name);
+      const vbaName = await resolveVbaModuleName(
+        fileSystem,
+        path,
+        fileType,
+        entry.name,
+        requireComplete,
+      );
       // A form/report document is two files named alike (`frmX.form.txt`,
       // `frmX.cls`) while the `.cls` says `VB_Name = "Form_frmX"`. Both files
       // carry the file name as the module name, so bulk lists and sync plans
@@ -1737,6 +1744,7 @@ async function resolveVbaModuleName(
   path: string,
   fileType: string,
   fileName: string,
+  requireComplete = false,
 ): Promise<string> {
   const filenameDerived = moduleNameFromVbaFile(fileName);
   if (fileType !== "bas" && fileType !== "cls" && fileType !== "frm") {
@@ -1746,7 +1754,8 @@ async function resolveVbaModuleName(
     const text = await fileSystem.readFile(path, "utf8");
     const vbName = parseAttributeVbName(text);
     if (vbName !== null && vbName.length > 0) return vbName;
-  } catch {
+  } catch (error) {
+    if (requireComplete) throw error;
     // Read failure during VB_Name parsing is non-fatal: fall back to the
     // filename-derived name so the collector still emits a usable entry.
   }

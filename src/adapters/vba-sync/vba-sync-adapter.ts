@@ -674,7 +674,10 @@ export class VbaSyncAdapter implements VbaSyncPort {
         acknowledgeCodeBehindWins: params.acknowledgeCodeBehindWins === true,
         scope: readScope(params.scope),
         moduleNames: readStringArray(params.moduleNames),
-        directoryPath: stringValue(params.directoryPath),
+        directoryPath:
+          params.directoryPath === undefined
+            ? undefined
+            : (stringValue(params.directoryPath) ?? ""),
         recursive: params.recursive === undefined ? undefined : params.recursive === true,
         includeTests: params.includeTests === undefined ? undefined : params.includeTests === true,
         includeForms: params.includeForms === undefined ? undefined : params.includeForms === true,
@@ -726,6 +729,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
    */
   private buildSyncBinaryAdapter(): SyncBinaryAdapterLike {
     return {
+      resolveDirectoryScope: (directory, input) =>
+        this.modulesAdapter.resolveSyncDirectory(directory, input),
       runVerify: (verifyParams) => this.runSyncBinaryVerify(verifyParams),
       runImportModules: (importParams) =>
         this.modulesAdapter.execute("import_modules", importParams),

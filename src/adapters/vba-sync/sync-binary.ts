@@ -128,6 +128,10 @@ export type SyncBinaryChunkParams = {
  * "export_modules", ...)`. Tests inject fakes.
  */
 export interface SyncBinaryAdapterLike {
+  resolveDirectoryScope?(
+    directory: string,
+    input: SyncBinaryInput,
+  ): Promise<OperationResult<{ names: string[]; destinationRoot: string }>>;
   runVerify(params: Record<string, unknown>): Promise<SyncBinaryVerifyOutcome>;
   runImportModules(params: SyncBinaryChunkParams): Promise<OperationResult<unknown>>;
   runExportModules(params: SyncBinaryChunkParams): Promise<OperationResult<unknown>>;
@@ -530,21 +534,46 @@ export async function runSyncBinary(args: {
 
   const forward: Record<string, unknown> = { ...(input.forward ?? {}) };
   if (input.acknowledgeCodeBehindWins === true) forward.acknowledgeCodeBehindWins = true;
-  const focusedModuleNames =
+  let focusedModuleNames =
     input.moduleNames !== undefined && input.moduleNames.length > 0
       ? [...input.moduleNames]
       : undefined;
+  if (input.directoryPath !== undefined) {
+    if (!input.directoryPath.trim() || focusedModuleNames || !adapter.resolveDirectoryScope) {
+      return {
+        ok: false,
+        dryRun: isDryRun,
+        error: createDysflowError(
+          "INVALID_INPUT",
+          "Provide a readable directoryPath without explicit moduleNames.",
+        ),
+      };
+    }
+    const selection = await adapter.resolveDirectoryScope(input.directoryPath, input);
+    if (!selection.ok) return { ok: false, dryRun: isDryRun, error: selection.error };
+    if (!selection.data.names.length)
+      return {
+        ok: false,
+        dryRun: isDryRun,
+        error: createDysflowError(
+          "INVALID_INPUT",
+          "directoryPath selected no modules. Check the directory and inclusion filters.",
+        ),
+      };
+    focusedModuleNames = selection.data.names;
+    // Export isolation changes accessPath; don't let re-resolution pick a
+    // different source root when the original was provided by configuration.
+    forward.destinationRoot = selection.data.destinationRoot;
+    scope.moduleNamesOnly = true;
+  }
 
   // Step 1: pre-verify
-  const preOutcome = await adapter.runVerify({
+  const verifyParams = {
     ...forward,
     ...(focusedModuleNames !== undefined ? { moduleNames: focusedModuleNames } : {}),
-    ...(input.directoryPath !== undefined ? { directoryPath: input.directoryPath } : {}),
-    ...(input.recursive !== undefined ? { recursive: input.recursive } : {}),
-    ...(input.includeTests !== undefined ? { includeTests: input.includeTests } : {}),
-    ...(input.includeForms !== undefined ? { includeForms: input.includeForms } : {}),
     ...(input.strict !== undefined ? { strict: input.strict } : {}),
-  });
+  };
+  const preOutcome = await adapter.runVerify(verifyParams);
   if (!preOutcome.ok) {
     return { ok: false, dryRun: isDryRun, error: preOutcome.error };
   }
@@ -708,15 +737,7 @@ export async function runSyncBinary(args: {
   // already has preSync and the plan)
   let postSync: SyncVerifySummary | null = null;
   if (willExecute) {
-    const postOutcome = await adapter.runVerify({
-      ...forward,
-      ...(focusedModuleNames !== undefined ? { moduleNames: focusedModuleNames } : {}),
-      ...(input.directoryPath !== undefined ? { directoryPath: input.directoryPath } : {}),
-      ...(input.recursive !== undefined ? { recursive: input.recursive } : {}),
-      ...(input.includeTests !== undefined ? { includeTests: input.includeTests } : {}),
-      ...(input.includeForms !== undefined ? { includeForms: input.includeForms } : {}),
-      ...(input.strict !== undefined ? { strict: input.strict } : {}),
-    });
+    const postOutcome = await adapter.runVerify(verifyParams);
     if (!postOutcome.ok) {
       return { ok: false, dryRun: false, error: postOutcome.error };
     }

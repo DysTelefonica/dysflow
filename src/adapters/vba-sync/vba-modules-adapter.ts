@@ -23,6 +23,7 @@ import {
 import { parseFormTxt } from "../../core/services/form-ir-service.js";
 import { runBulkImportByDirectory } from "../../core/services/import-modules-bulk.js";
 import { runListVbaModules } from "../../core/services/list-vba-modules-service.js";
+import { resolveSyncSelection } from "../../core/services/sync-directory-selection.js";
 import {
   cleanupOrphanedTransactionalCopies,
   transactionalWrite,
@@ -70,6 +71,7 @@ import {
 } from "./form-source-quality.js";
 import { collectImportLintFindings, type ImportLintFinding } from "./import-lint-gate.js";
 import { nodeTransactionalFileSystem } from "./node-transactional-file-system.js";
+import type { SyncBinaryInput } from "./sync-binary.js";
 import { type DirectMapping, mapping, stringArray } from "./vba-sync-types.js";
 import { FileVerifyBaseStore } from "./verify-base-file-store.js";
 
@@ -443,6 +445,25 @@ export class VbaModulesAdapter {
     // Issue #1890 — last-synced base snapshot, local state under the project's
     // `.dysflow/runtime/verify-base/`.
     this.verifyBaseStore = verifyBaseStore ?? new FileVerifyBaseStore(orchestrator.cwd);
+  }
+
+  async resolveSyncDirectory(
+    directory: string,
+    input: SyncBinaryInput,
+  ): Promise<OperationResult<{ names: string[]; destinationRoot: string }>> {
+    const params = input.forward ?? {};
+    const target = await this.orchestrator.resolveExecutionTarget(params);
+    if (!target.ok) return target;
+    const strict = this.orchestrator.validateStrictContext(params, target.data);
+    if (!strict.ok) return strict;
+    const selection = await resolveSyncSelection(
+      target.data.destinationRoot,
+      resolve(this.orchestrator.cwd, directory),
+      input,
+      this.fileSystem,
+    );
+    if (!selection.ok) return selection;
+    return successResult({ names: selection.data, destinationRoot: target.data.destinationRoot });
   }
 
   /**
