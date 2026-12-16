@@ -77,6 +77,10 @@ export type TransactionalWriteInput<T> = {
    * (import / export / etc.); the wrapper does not interpret the data.
    */
   execute: (stagingBinaryPath: string) => Promise<TransactionalExecuteResult<T>>;
+  /** A composed operation can discover an empty plan on the snapshot. */
+  shouldPublish?: (data: T) => boolean;
+  /** Recheck the live target and cancellation immediately before publishing. */
+  guardPublication?: { signal?: AbortSignal };
   /**
    * Optional post-write verification hook (e.g. `verify_code`). When
    * supplied, the wrapper invokes it against the staging copy AFTER
@@ -91,6 +95,7 @@ export type TransactionalWriteInput<T> = {
 export type TransactionalWriteSuccess<T> = {
   ok: true;
   data: T;
+  cleanupPending?: boolean;
   stagingPath: string;
   /** SHA-256 of the original binary BEFORE the staging copy was taken. */
   originalSha256: string;
@@ -289,6 +294,49 @@ export async function transactionalWrite<T>(
     }
   }
 
+  if (input.shouldPublish && !input.shouldPublish(executeResult.data)) {
+    const cleanup = await rollback(fileSystem, stagingDir);
+    if (cleanup !== undefined)
+      return {
+        ok: false,
+        error: rollbackFailure(
+          {
+            code: "TEMP_CLEANUP_FAILED",
+            message: "Could not discard the unused transaction snapshot.",
+            retryable: true,
+          },
+          cleanup,
+        ),
+        stagingPath,
+        originalSha256,
+      };
+    return { ok: true, data: executeResult.data, stagingPath, originalSha256 };
+  }
+  if (input.guardPublication) {
+    try {
+      const current = await sha256OfBytes(await fileSystem.readFileBytes(binaryPath));
+      if (current !== originalSha256)
+        throw {
+          code: "TRANSACTIONAL_CONFLICT",
+          message: "The original binary changed during staging. Re-plan before retrying.",
+          retryable: false,
+        };
+      if (input.guardPublication.signal?.aborted)
+        throw {
+          code: "VBA_MANAGER_ABORTED",
+          message: "The transaction was cancelled before publication.",
+          retryable: false,
+        };
+    } catch (error) {
+      return {
+        ok: false,
+        error: await errorAfterRollback(fileSystem, stagingDir, toErrorLike(error)),
+        stagingPath,
+        originalSha256,
+      };
+    }
+  }
+
   // 6. Atomic commit: rename the staging copy back to the original path.
   //    `rename(2)` is atomic on the same filesystem, so the original is
   //    either the pre-call bytes or the post-execute bytes — never half-
@@ -308,11 +356,12 @@ export async function transactionalWrite<T>(
   }
 
   // Best-effort cleanup of the now-empty staging directory.
-  await fileSystem.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+  const cleanupError = await rollback(fileSystem, stagingDir);
 
   return {
     ok: true,
     data: executeResult.data,
+    ...(cleanupError === undefined ? {} : { cleanupPending: true }),
     stagingPath,
     originalSha256,
   };

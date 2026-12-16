@@ -590,6 +590,16 @@ export async function runSyncBinary(args: {
     scope,
     acceptBothChanged: input.acceptBothChanged,
   });
+  if (willExecute && forward.transactional === true && plan.toExport.length) {
+    return {
+      ok: false,
+      dryRun: false,
+      error: createDysflowError(
+        "INVALID_INPUT",
+        "Transactional sync cannot atomically publish exported source files. Preview and separate the export before applying imports.",
+      ),
+    };
+  }
 
   // Step 3: execute (only when willExecute AND there is something to dispatch)
   let execution: SyncBinaryExecution | null = null;
@@ -610,6 +620,7 @@ export async function runSyncBinary(args: {
     // shape stays narrow and TypeScript can verify the field accesses.
     const dataOf = (r: OperationResult<unknown> | null): unknown => (r?.ok ? r.data : null);
     const startedAtMs = startedAt.getTime();
+    let failedImport: DysflowError | undefined;
 
     if (runImport) {
       for (const names of importChunks) {
@@ -629,6 +640,20 @@ export async function runSyncBinary(args: {
         };
         const result = await adapter.runImportModules(params);
         lastImport = result;
+        if (forward.transactional === true) {
+          if (!result.ok) failedImport ??= result.error;
+          else if (result.data && typeof result.data === "object") {
+            const data = result.data as Record<string, unknown>;
+            if ([data, data.result].some(notExecuted)) {
+              failedImport ??= createDysflowError(
+                "TRANSACTIONAL_VERIFY_FAILED",
+                "A staged import did not complete successfully.",
+              );
+              if (onChunkError === "abort")
+                return { ok: false, dryRun: false, error: failedImport };
+            }
+          }
+        }
         if (!result.ok) {
           if (onChunkError === "abort") {
             const finishedAt = new Date();
@@ -649,6 +674,7 @@ export async function runSyncBinary(args: {
         }
       }
     }
+    if (failedImport) return { ok: false, dryRun: false, error: failedImport };
     if (runExport) {
       for (const names of exportChunks) {
         chunksExecuted += 1;
@@ -777,4 +803,12 @@ export async function runSyncBinary(args: {
     recommendation,
   };
   return successResult;
+}
+
+function notExecuted(value: unknown) {
+  if (!value || typeof value !== "object") return false;
+  const data = value as Record<string, unknown>;
+  return (
+    data.mode === "plan" || data.dryRun === true || data.willExecute === false || data.ok === false
+  );
 }

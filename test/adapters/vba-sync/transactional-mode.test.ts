@@ -396,7 +396,7 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
       },
     });
 
-    expect(result).toMatchObject({ ok: true, data: { imported: 1 } });
+    expect(result).toMatchObject({ ok: true, data: { imported: 1 }, cleanupPending: true });
     expect((await readFile(binaryPath)).toString("utf8")).toBe("committed-content");
   });
 
@@ -461,23 +461,33 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
   it("atomic commit is a single filesystem rename — no intermediate half-updated state", async () => {
     const originalSha = await sha256Of(binaryPath);
     const observations: Array<{ phase: string; sha: string }> = [];
+    const { link, unlink } = await import("node:fs/promises");
+    // Keep a second name for the previous file without holding an open
+    // handle, which can block replacement on Windows.
+    const previous = binaryPath + ".previous";
+    await link(binaryPath, previous);
+    const before = await readFile(binaryPath);
+    try {
+      const result = await transactionalWrite({
+        fileSystem: nodeTransactionalFileSystem,
+        stagingRoot,
+        binaryPath,
+        generateId: () => "uuid-atomic",
+        execute: async (stagingPath) => {
+          observations.push({ phase: "during-execute", sha: await sha256Of(binaryPath) });
+          await writeFile(stagingPath, "new-content");
+          return { ok: true, data: { ok: true } };
+        },
+      });
 
-    const result = await transactionalWrite({
-      fileSystem: nodeTransactionalFileSystem,
-      stagingRoot,
-      binaryPath,
-      generateId: () => "uuid-atomic",
-      execute: async (stagingPath) => {
-        observations.push({ phase: "during-execute", sha: await sha256Of(binaryPath) });
-        await writeFile(stagingPath, "new-content");
-        return { ok: true, data: { ok: true } };
-      },
-    });
-
-    expect(result.ok).toBe(true);
-    expect(observations).toEqual([{ phase: "during-execute", sha: originalSha }]);
-    const afterContent = await readFile(binaryPath);
-    expect(afterContent.toString("utf8")).toBe("new-content");
+      expect(result.ok).toBe(true);
+      expect(observations).toEqual([{ phase: "during-execute", sha: originalSha }]);
+      const afterContent = await readFile(binaryPath);
+      expect(afterContent.toString("utf8")).toBe("new-content");
+      expect(await readFile(previous)).toEqual(before);
+    } finally {
+      await unlink(previous);
+    }
   });
 
   it("orphaned transactional copies older than the threshold are cleaned", async () => {

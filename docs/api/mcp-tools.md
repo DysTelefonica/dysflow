@@ -1003,6 +1003,21 @@ normalization happens in memory before a final equal-byte write check.
 Evidence: `scripts/dysflow-vba-manager.ps1` (`Export-VbaModule`) and
 `E2E_testing/mcp-e2e-issue-1817-sync.mjs` (real Access timestamp sentinel).
 
+With `sync_binary`, preview first using `apply: false`. On `apply: true`,
+`transactional: true` stages a single binary for comparison, all imports and
+post-verification. Publishing uses one same-volume rename. Failed or plan-only
+batches prevent publication even with `onChunkError: "continue"`. A cancelled
+operation, incomplete verification or residual actionable drift also prevents
+publication. Empty plans leave the original in place.
+
+The transaction does not cover exported files. A transactional apply with any
+planned exports (including mixed plans) returns `INVALID_INPUT` before writing
+either side. Separate exports from the transactional import. Before publication,
+a changed original digest returns `TRANSACTIONAL_CONFLICT`; re-plan against the
+latest binary. This check is not an exclusive lock against external writers.
+On `TRANSACTIONAL_COMMIT_FAILED` inspect the retained copy at
+`error.details.stagingPath`. A cleanup warning after publication is not a rollback.
+
 For `sync_binary`, `directoryPath` selects modules inside the resolved source root;
 it does not change the export destination. Do not combine it with nonempty
 `moduleNames`. Selection uses the same module identities as comparison and is
