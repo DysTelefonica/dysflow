@@ -17,6 +17,7 @@ import {
 import type { AccessOperationPreflightCleanup } from "../../../src/core/operations/access-operation-preflight";
 import { InMemoryAccessOperationRegistry } from "../../../src/core/operations/access-operation-registry";
 import { parseArgsJson } from "../../../src/core/services/vba-import-plan";
+import { noopPreflightCleanup } from "../../_helpers/noop-preflight-cleanup.js";
 
 const spawnMock = vi.hoisted(() => vi.fn());
 
@@ -943,9 +944,21 @@ describe("VbaSyncAdapter Orchestrator", () => {
     if (!result.ok) expect(result.error.code).toBe("TOOL_NOT_IMPLEMENTED");
   });
 
-  it("validateStrictContext success when strictContext is not set", async () => {
+  it("validateStrictContext success when strictContext is not set", async ({ onTestFinished }) => {
+    // verify_code walks its source root even with a fake executor. Never scan the checkout.
+    const { rm } = await import("node:fs/promises");
+    const root = await mkdtemp(join(tmpdir(), "dysflow-strict-context-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const accessPath = join(root, "front.accdb");
+    await writeFile(accessPath, "test binary");
+    await writeFile(
+      join(root, "StrictContextFixture.bas"),
+      'Attribute VB_Name = "StrictContextFixture"\nOption Explicit\n',
+    );
     const service = new VbaSyncAdapter({
-      accessPath: "C:/db/front.accdb",
+      cwd: root,
+      accessPath,
+      preflightCleanup: noopPreflightCleanup(),
       env: {},
       executor: async () => ({
         exitCode: 0,
@@ -960,6 +973,9 @@ describe("VbaSyncAdapter Orchestrator", () => {
     // verify_code (still in the vba-sync set; read-only binary compare).
     const result = await service.execute("verify_code", {});
     expect(result.ok).toBe(true);
+    expect(result).toMatchObject({
+      data: { missingInBinary: [{ moduleName: "StrictContextFixture" }] },
+    });
   });
 
   it("validateStrictContext returns STRICT_CONTEXT_MISMATCH when resolved path differs from expected", async () => {
