@@ -108,7 +108,7 @@ describe("release bundled skills (#1349)", () => {
     }
   });
 
-  it("excludes generated Pi dependencies and package archives", async () => {
+  it("excludes local skill registries and Pi build artifacts but keeps published references", async () => {
     const fixture = path.join(root, "generated-pi-artifacts-package");
     const generatedArchive = path.join(root, "generated-pi-artifacts.tar.gz");
     const requiredFiles = [
@@ -117,6 +117,9 @@ describe("release bundled skills (#1349)", () => {
       "plugin/pi/index.ts",
       "plugin/pi/node_modules/example/index.js",
       "plugin/pi/dysflow-pi-sentinel.tgz",
+      "skills/dysflow-usage/.atl/skill-registry.md",
+      "skills/dysflow-usage/references/.atl/skill-registry.md",
+      "skills/dysflow-usage/references/skill-registry.md",
       "references/error-codes.md",
       "docs/diagnostics/hresult-guide.md",
       "docs/diagnostics/form-import-gate-failures.md",
@@ -138,6 +141,16 @@ describe("release bundled skills (#1349)", () => {
     expect(listing).toContain("plugin/pi/index.ts");
     expect(listing).not.toContain("plugin/pi/node_modules/");
     expect(listing).not.toContain("plugin/pi/dysflow-pi-sentinel.tgz");
+    expect(listing).not.toContain("/.atl/");
+    expect(listing).toContain("skills/dysflow-usage/references/skill-registry.md");
+  });
+
+  it("refuses a complete manifest that also contains local skill metadata", () => {
+    const listing = [
+      ...RELEASE_SKILL_NAMES.map((name) => `skills/${name}/SKILL.md`),
+      "./skills/dysflow-usage/.atl/skill-registry.md",
+    ].join("\n");
+    expect(() => assertReleaseArchiveManifest(listing)).toThrow(/\.atl/);
   });
 
   it("rejects a real tar manifest missing any canonical skill", async () => {

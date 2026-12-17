@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LOCAL_REGISTRY_DIR } from "../../.github/scripts/create-release-archive.mjs";
 
 // #1964: a bundled skill that names another skill must name one an agent can
 // load. A reference resolves when `skills/<name>/SKILL.md` exists. A retired
@@ -25,7 +26,7 @@ const NOT_SKILLS = new Map<string, string>([
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) return markdownFiles(full);
+    if (entry.isDirectory()) return entry.name === LOCAL_REGISTRY_DIR ? [] : markdownFiles(full);
     return entry.name.endsWith(".md") ? [full] : [];
   });
 }

@@ -28,7 +28,9 @@ export const RELEASE_ARCHIVE_ENTRIES = [
   "CHANGELOG.md",
 ];
 
-const RELEASE_ARCHIVE_EXCLUDES = ["plugin/pi/node_modules", "plugin/pi/*.tgz"];
+// A local skill registry is workspace metadata, not a distributable asset.
+export const LOCAL_REGISTRY_DIR = ".atl";
+const RELEASE_ARCHIVE_EXCLUDES = ["plugin/pi/node_modules", "plugin/pi/*.tgz", LOCAL_REGISTRY_DIR];
 
 function requiredSkillPath(name) {
   return `skills/${name}/SKILL.md`;
@@ -56,6 +58,11 @@ export function assertReleaseArchiveManifest(listing) {
     const required = requiredSkillPath(name);
     if (!entries.has(required)) {
       throw new Error(`Release archive is missing required skill: ${required}`);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.split("/").includes(LOCAL_REGISTRY_DIR)) {
+      throw new Error(`Release archive contains local ${LOCAL_REGISTRY_DIR} metadata: ${entry}`);
     }
   }
 }

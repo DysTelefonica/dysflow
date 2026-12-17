@@ -262,6 +262,11 @@ regression, then re-run.
 
 ## Release hygiene
 
+The [archive builder](../.github/scripts/create-release-archive.mjs) excludes local `.atl/`
+registries and rejects archives that still contain them. The
+[skill reference check](../test/docs/bundled-skill-references-1964.test.ts) skips the same
+directories. Published Markdown, including nested skill references, is still checked.
+
 Local release packaging writes `SHA256SUMS` and `dysflow-v*.tar.gz` to the
 repository root. Git ignores these generated root files.
 
