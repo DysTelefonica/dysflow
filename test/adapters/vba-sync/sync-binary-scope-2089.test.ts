@@ -189,6 +189,16 @@ it.each([
   expect(existsSync(join(dirname(f.accessPath), ".dysflow-transactional"))).toBe(false);
 });
 
+it("preserves the original and baseline on a module-level failure under continue", async () => {
+  const f = transactionFixture({ problem: "module-error" });
+  const before = readFileSync(f.accessPath);
+  const base = snapshotBase(f.accessPath);
+  const result = await f.adapter.execute("sync_binary", { ...txParams, onChunkError: "continue" });
+  expect(result.ok).toBe(false);
+  expect(readFileSync(f.accessPath)).toEqual(before);
+  expect(snapshotBase(f.accessPath)).toEqual(base);
+});
+
 it("publishes the whole verified batch only once and keeps strict context pinned", async () => {
   const f = transactionFixture();
   const result = await f.adapter.execute("sync_binary", {

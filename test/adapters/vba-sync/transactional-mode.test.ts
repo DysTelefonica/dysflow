@@ -1,14 +1,20 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nodeTransactionalFileSystem } from "../../../src/adapters/vba-sync/node-transactional-file-system";
 import {
   cleanupOrphanedTransactionalCopies,
   type TransactionalFileSystemPort,
   transactionalWrite,
 } from "../../../src/core/services/transactional-write";
+
+// Keep real disk I/O except at the publication fault in the interrupted-write test.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, copyFile: vi.fn(fs.copyFile), rename: vi.fn(fs.rename) };
+});
 
 /**
  * Issue #975 — transactional mode for write-tools.
@@ -18,9 +24,8 @@ import {
  *      `<projectRoot>/.dysflow/runtime/transactional/<uuid>/<name>.accdb`,
  *      runs the write against the copy, and atomically renames the copy
  *      back to the original on success.
- *   2. On ANY failure (pre-flight, gate, post-write verify), the copy is
- *      deleted and the original is untouched. The pre/post SHA-256 of
- *      the original must match exactly.
+ *   2. A failed operation does not publish. A failed replace retains the
+ *      copy for recovery. A guarded conflict preserves the external edit.
  *   3. The atomic commit is a single filesystem rename operation.
  *      There is no intermediate state where the original is partially
  *      updated.
@@ -61,6 +66,8 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
   });
 
   afterEach(async () => {
+    vi.mocked(copyFile).mockReset();
+    vi.mocked(rename).mockReset();
     const { rm } = await import("node:fs/promises");
     await rm(workdir, { recursive: true, force: true });
   });
@@ -349,35 +356,74 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
     expect(await stat(stagingDir).catch(() => null)).toBeNull();
   });
 
-  it("retains the staged artifact and original binary when atomic publication fails", async () => {
+  it("keeps the complete original visible during interrupted publication and retains the candidate", async () => {
     const originalSha = await sha256Of(binaryPath);
-    const stagingDir = join(stagingRoot, "uuid-commit-fail");
-    const stagingPath = join(stagingDir, "App.accdb");
-    const fileSystem = fileSystemWith({
-      rename: async () => {
-        throw new Error("destination is locked");
+    const candidate = Buffer.from("complete replacement");
+    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    let readerSha: string | undefined;
+    const interrupt = async () => {
+      readerSha = await sha256Of(binaryPath);
+      throw Object.assign(new Error("destination is locked"), { code: "EBUSY" });
+    };
+
+    const result = await transactionalWrite({
+      fileSystem: nodeTransactionalFileSystem,
+      stagingRoot,
+      binaryPath,
+      guardPublication: {},
+      execute: async (target) => {
+        await writeFile(target, candidate);
+        // A failed replace exposes no prefix. A copy over the live file can
+        // already have truncated it when the same interruption arrives.
+        vi.mocked(rename).mockImplementation((src, dest) =>
+          dest === binaryPath ? interrupt() : fs.rename(src, dest),
+        );
+        vi.mocked(copyFile).mockImplementation(async (src, dest, mode) => {
+          if (dest !== binaryPath) return fs.copyFile(src, dest, mode);
+          await writeFile(dest, (await readFile(src)).subarray(0, 8));
+          await interrupt();
+        });
+        return { ok: true, data: { imported: 1 } };
       },
     });
 
+    expect(readerSha).toBe(originalSha);
+    expect(await sha256Of(binaryPath)).toBe(originalSha);
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "TRANSACTIONAL_COMMIT_FAILED",
+        retryable: true,
+        details: { causeCode: "EBUSY" },
+      },
+      originalSha256: originalSha,
+    });
+    if (!result.stagingPath) throw new Error("missing recovery path");
+    expect(await readFile(result.stagingPath)).toEqual(candidate);
+  });
+
+  it("discards the candidate when another writer changed the guarded destination", async () => {
+    const originalSha = await sha256Of(binaryPath);
+    const external = Buffer.from("external version");
     const result = await transactionalWrite({
-      fileSystem,
+      fileSystem: nodeTransactionalFileSystem,
       stagingRoot,
       binaryPath,
-      generateId: () => "uuid-commit-fail",
+      guardPublication: {},
       execute: async (target) => {
-        await writeFile(target, "recoverable-content");
+        await writeFile(target, "complete replacement");
+        await writeFile(binaryPath, external);
         return { ok: true, data: { imported: 1 } };
       },
     });
 
     expect(result).toMatchObject({
       ok: false,
-      error: { code: "TRANSACTIONAL_COMMIT_FAILED", retryable: true },
-      stagingPath,
+      error: { code: "TRANSACTIONAL_CONFLICT", retryable: false },
       originalSha256: originalSha,
     });
-    expect(await sha256Of(binaryPath)).toBe(originalSha);
-    expect((await readFile(stagingPath)).toString("utf8")).toBe("recoverable-content");
+    expect(await readFile(binaryPath)).toEqual(external);
+    expect(await nodeTransactionalFileSystem.readdir(stagingRoot)).toEqual([]);
   });
 
   it("keeps a committed result when empty-directory cleanup fails", async () => {
@@ -458,7 +504,7 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
     expect((await readFile(stagingPath)).toString("utf8")).toBe("partial-copy");
   });
 
-  it("atomic commit is a single filesystem rename — no intermediate half-updated state", async () => {
+  it("publishes the complete replacement without overwriting the previous file", async () => {
     const originalSha = await sha256Of(binaryPath);
     const observations: Array<{ phase: string; sha: string }> = [];
     const { link, unlink } = await import("node:fs/promises");
@@ -472,6 +518,7 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
         fileSystem: nodeTransactionalFileSystem,
         stagingRoot,
         binaryPath,
+        guardPublication: {},
         generateId: () => "uuid-atomic",
         execute: async (stagingPath) => {
           observations.push({ phase: "during-execute", sha: await sha256Of(binaryPath) });
@@ -480,7 +527,8 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
         },
       });
 
-      expect(result.ok).toBe(true);
+      expect(result).toMatchObject({ ok: true, originalSha256: originalSha });
+      expect(await nodeTransactionalFileSystem.readdir(stagingRoot)).toEqual([]);
       expect(observations).toEqual([{ phase: "during-execute", sha: originalSha }]);
       const afterContent = await readFile(binaryPath);
       expect(afterContent.toString("utf8")).toBe("new-content");
