@@ -3,6 +3,9 @@
  * change Access was asked to persist, and a batch that hits the
  * exclusive-access lock must not report any module as ok.
  */
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -165,6 +168,150 @@ describe("a batch failed by the lock rolls back what it imported (#1912 review)"
     expect(completion.result.modules.map((entry) => entry.error?.code)).toEqual([
       "ACCESS_DATABASE_LOCKED",
     ]);
+  });
+});
+
+describe("lock recovery evidence (#2089)", () => {
+  it.for([
+    { restore: "verified", applied: true, diagnostic: null },
+    { restore: "reported failure", applied: false, diagnostic: /EACCES/ },
+    { restore: "failure without details", applied: false, diagnostic: /rollback failed/i },
+    { restore: "thrown failure", applied: false, diagnostic: /EIO/ },
+    { restore: "conflicting success and error", applied: false, diagnostic: /EACCES/ },
+    { restore: "missing outcome", applied: false, diagnostic: /missing/i },
+    { restore: "unrelated outcome", applied: false, diagnostic: /missing/i },
+    { restore: "duplicate outcomes", applied: false, diagnostic: /duplicated/i },
+  ])(
+    "preserves the import failure: $restore",
+    async ({ restore, applied, diagnostic }, { onTestFinished }) => {
+      const root = await mkdtemp(join(tmpdir(), "dysflow-rollback-"));
+      onTestFinished(() => rm(root, { recursive: true, force: true }));
+      const current = join(root, "module.bin");
+      const backup = join(root, "snapshot.bin");
+      const original = Buffer.from([0, 0xff, 1]);
+      const changed = Buffer.from([1, 0xfe, 2]);
+      await writeFile(current, original);
+
+      const completion = await orchestrateVbaImport(["ModA", "ModB"], {
+        async runPass() {
+          await copyFile(current, backup);
+          await writeFile(current, changed);
+          return {
+            attempts: [
+              { module: "ModA", ok: true, durationMs: 1, modifiedComponentName: "ModA" },
+              { module: "ModB", ok: false, durationMs: 1, phase: "import", message: LOCK_MESSAGE },
+            ],
+          };
+        },
+        async save() {
+          throw new Error("Cannot save while locked");
+        },
+        async rollback() {
+          if (restore === "thrown failure") {
+            throw Object.assign(new Error("restore failed;PWD=private-value"), { code: "EIO" });
+          }
+          if (restore === "missing outcome") return { outcomes: [] };
+          if (restore === "unrelated outcome")
+            return { outcomes: [{ module: "Unrelated", applied: true }] };
+          if (restore === "failure without details") {
+            return { outcomes: [{ module: "ModA", applied: false }] };
+          }
+          if (restore === "duplicate outcomes") {
+            return {
+              outcomes: [
+                { module: "ModA", applied: false },
+                { module: "ModA", applied: true },
+              ],
+            };
+          }
+          if (restore === "verified") {
+            await copyFile(backup, current);
+            const verified = (await readFile(current)).equals(original);
+            return { outcomes: [{ module: "ModA", applied: verified }] };
+          }
+          return {
+            outcomes: [
+              {
+                module: "ModA",
+                applied: restore === "conflicting success and error",
+                error: "EACCES: restore denied;PWD=private-value",
+              },
+            ],
+          };
+        },
+      });
+
+      expect(await readFile(current)).toEqual(applied ? original : changed);
+      expect(await readFile(backup)).toEqual(original);
+      expect(completion.exitCode).toBe(1);
+      expect(completion.summary.HasErrors).toBe(true);
+      expect(completion.result).toMatchObject({
+        ok: false,
+        error: { code: "VBA_IMPORT_FAILED", message: expect.stringContaining(LOCK_MESSAGE) },
+        modules: [
+          {
+            module: "ModA",
+            status: "error",
+            rollbackApplied: applied,
+            error: {
+              code: "ACCESS_DATABASE_LOCKED",
+              rollbackAttempted: true,
+              rollbackApplied: applied,
+              rollbackError: diagnostic === null ? null : expect.stringMatching(diagnostic),
+            },
+          },
+          {
+            module: "ModB",
+            status: "error",
+            rollbackApplied: false,
+            error: {
+              code: "ACCESS_DATABASE_LOCKED",
+              message: LOCK_MESSAGE,
+              rollbackAttempted: false,
+            },
+          },
+        ],
+      });
+      expect(JSON.stringify(completion)).not.toContain("private-value");
+    },
+  );
+
+  it("does not attempt a restore when the lock prevented every mutation", async () => {
+    let restored = false;
+    const completion = await orchestrateVbaImport(["ModB"], {
+      async runPass() {
+        return {
+          attempts: [
+            { module: "ModB", ok: false, durationMs: 1, phase: "import", message: LOCK_MESSAGE },
+          ],
+        };
+      },
+      async save() {
+        return {};
+      },
+      async rollback() {
+        restored = true;
+        return { outcomes: [] };
+      },
+    });
+    expect(restored).toBe(false);
+    expect(completion.exitCode).toBe(1);
+    expect(completion.result).toMatchObject({
+      modules: [
+        {
+          module: "ModB",
+          status: "error",
+          rollbackApplied: false,
+          error: {
+            code: "ACCESS_DATABASE_LOCKED",
+            message: LOCK_MESSAGE,
+            rollbackAttempted: false,
+            rollbackApplied: false,
+            rollbackError: null,
+          },
+        },
+      ],
+    });
   });
 });
 

@@ -18,7 +18,7 @@ The executable matrix is `test/fixtures/vba-import-orchestration-contract.json`.
 | An existing form or report is re-imported | One pass | Save-only `RunCommand(280)` after all modules succeed | One `status: "ok"` entry |
 | A multi-module pass makes progress | Retry only the failed names, preserving caller order | Save only after the terminal successful pass | Latest result for each requested module |
 | A pass makes no progress or a single module fails | Stop retrying | The modules that succeeded are saved by name before the failure completes (#1912) | `VBA_IMPORT_FAILED`; a saved module is `ok`, a failed one carries its typed error, and a module whose save only warned is `VBA_IMPORT_SAVE_FAILED` |
-| A module or the save reports the exclusive-access lock (#1912) | Stop | Nothing is saved; the rollback journal restores the modules already imported | `VBA_IMPORT_FAILED`; every module is `ACCESS_DATABASE_LOCKED` with `rollbackAttempted` and `rollbackApplied`, none `ok` |
+| A module or the save reports the exclusive-access lock (#1912) | Stop | Request rollback for modules already imported | `VBA_IMPORT_FAILED`; no module is `ok`. Check each module's recovery outcome before retrying. |
 | A form or report save fails for another reason after all modules succeed | Do not retry the import | Warning only | The successful module array remains authoritative |
 
 Before #1912 a re-imported existing standard module had no explicit save.
@@ -32,6 +32,23 @@ Those modules were reported `ok` without a save; the core now saves them before 
 
 The close is `CloseCurrentDatabase` then `Quit(2)` in `scripts/lib/dysflow-access-com.ps1`.
 
+## Lock recovery evidence (#2089)
+
+`src/core/services/vba-import-orchestration.ts` keeps the original import failure even if the
+rollback port throws. A lock before any mutation requires no recovery.
+
+For each requested module, only one `applied: true` outcome without an error sets both
+`rollbackApplied` flags to true. Missing, duplicate or contradictory outcomes do not confirm a restore.
+
+Check `error.rollbackError` on failure. The core retains known I/O codes such as `EIO`, not raw
+exception text. Verify the module against its snapshot before retrying.
+
+The core trusts the port. `scripts/lib/dysflow-vba-import-transport.psm1` reports whether a
+journal action ran without error, not whether the on-disk database matches a backup.
+
+`test/core/services/vba-import-lock-persistence-1912.test.ts` checks restored bytes and a retained
+snapshot at a disposable filesystem port. It does not exercise Access.
+
 ## Stable boundaries
 
 - `DYSFLOW_RESULT` remains the runner sentinel and carries the same success array or failure
@@ -40,7 +57,7 @@ The close is `CloseCurrentDatabase` then `Quit(2)` in `scripts/lib/dysflow-acces
   remain stable.
 - Import never compiles VBA. Persistence is save-only; the human still compiles in Access before
   trusting or testing the binary.
-- Rollback restores the pre-mutation code-module snapshot. A failed snapshot prevents mutation.
+- Rollback attempts to restore the pre-mutation code-module snapshot. A failed snapshot prevents mutation.
 - If the core bridge fails after a pass mutates Access, the transport runs its opaque rollback
   journal in reverse and emits one terminal `VBA_IMPORT_FAILED` result.
 - A lock failure makes the core return a `rollback` decision naming the imported modules. The
