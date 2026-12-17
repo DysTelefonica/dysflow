@@ -631,7 +631,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       return this.formsAdapter.execute(toolName, params);
     }
     if (VbaModulesAdapter.handles(toolName)) {
-      return this.modulesAdapter.execute(toolName, params);
+      return this.modulesAdapter.execute(toolName, params, options?.signal);
     }
 
     return failureResult(createDysflowError("TOOL_NOT_IMPLEMENTED", TOOL_NOT_IMPLEMENTED_MESSAGE));
@@ -803,9 +803,14 @@ export class VbaSyncAdapter implements VbaSyncPort {
     mapping: DirectMapping,
     executionOptions?: MappedToolExecutionOptions,
   ): Promise<OperationResult<unknown>> {
-    const target = await this.resolveExecutionTarget(params);
+    // The port receives the actual write path, but strict context and tracking
+    // must describe the original target rather than its disposable copy.
+    const contextParams = executionOptions?.stagedAccessPath
+      ? { ...params, accessPath: executionOptions.trackedAccessPath }
+      : params;
+    const target = await this.resolveExecutionTarget(contextParams);
     if (!target.ok) return target;
-    const strict = this.validateStrictContext(params, target.data);
+    const strict = this.validateStrictContext(contextParams, target.data);
     if (!strict.ok) return strict;
     const accessPath = executionOptions?.stagedAccessPath ?? target.data.accessPath;
     const destinationRoot = target.data.destinationRoot;

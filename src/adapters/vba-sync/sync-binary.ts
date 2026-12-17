@@ -643,8 +643,7 @@ export async function runSyncBinary(args: {
         if (forward.transactional === true) {
           if (!result.ok) failedImport ??= result.error;
           else if (result.data && typeof result.data === "object") {
-            const data = result.data as Record<string, unknown>;
-            if ([data, data.result].some(notExecuted)) {
+            if (stagedImportIncomplete(result.data)) {
               failedImport ??= createDysflowError(
                 "TRANSACTIONAL_VERIFY_FAILED",
                 "A staged import did not complete successfully.",
@@ -805,10 +804,22 @@ export async function runSyncBinary(args: {
   return successResult;
 }
 
+export function stagedImportIncomplete(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const { result } = value as Record<string, unknown>;
+  return [value, result].some(notExecuted);
+}
+
 function notExecuted(value: unknown) {
   if (!value || typeof value !== "object") return false;
   const data = value as Record<string, unknown>;
+  const modules = Array.isArray(value) ? value : data.modules;
   return (
-    data.mode === "plan" || data.dryRun === true || data.willExecute === false || data.ok === false
+    (Array.isArray(modules) &&
+      modules.some((entry) => entry?.status === "error" || entry?.ok === false)) ||
+    data.mode === "plan" ||
+    data.dryRun === true ||
+    data.willExecute === false ||
+    data.ok === false
   );
 }
