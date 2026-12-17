@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { AccessOperationPreflightCleanup } from "../../../src/core/operations/access-operation-preflight.js";
 import type { PowerShellExecutor } from "../../../src/core/runner/access-runner.js";
@@ -38,6 +38,8 @@ describe("AccessPowerShellRunner — read-only path (#750)", () => {
       );
     });
     const lockFileSystem: LockFileSystemPort = {
+      readdir: async () => [],
+      rmdir: async () => {},
       mkdir: mkdir as LockFileSystemPort["mkdir"],
       utimes: utimes as LockFileSystemPort["utimes"],
       rm: async () => {},
@@ -134,14 +136,19 @@ describe("AccessPowerShellRunner — read-only path (#750)", () => {
     // This test pins the WRITES path: run_vba, compile_vba, test_vba, and
     // import_modules all need the cross-process lock to coordinate with other
     // writers. Removing it would re-introduce the cross-project leak from #674.
-    // We do NOT stub mkdir to fail here — the test just confirms the runner
-    // takes the write path, by reading the actual file lock state via stat().
+    const markers = new Set<string>();
     const lockFileSystem: LockFileSystemPort = {
       mkdir: async (p) => p,
+      readdir: async () => [...markers],
+      rmdir: async () => {},
       utimes: async () => {},
-      rm: async () => {},
+      rm: async (path) => {
+        markers.delete(basename(path));
+      },
       stat: async () => null,
-      writeFile: async () => {},
+      writeFile: async (path) => {
+        markers.add(basename(path));
+      },
       readFile: async () => null,
       isProcessAlive: () => false,
       tmpdir: () => tmpdir(),
@@ -155,11 +162,6 @@ describe("AccessPowerShellRunner — read-only path (#750)", () => {
       fileExists: () => true,
     });
 
-    // Without `readOnly`, the runner uses runWithAccessExecutionLock. Our stub
-    // makes mkdir a no-op (returns the path) so the lock is acquired cleanly
-    // and the call succeeds. We assert success to confirm the write path is
-    // still functional — the contract for THIS test is "write path not
-    // accidentally broken by the read-only refactor".
     const result = await runner.run(
       {
         kind: "vba",

@@ -1,7 +1,9 @@
 import {
   mkdir as nodeMkdir,
+  readdir as nodeReaddir,
   readFile as nodeReadFile,
   rm as nodeRm,
+  rmdir as nodeRmdir,
   stat as nodeStat,
   utimes as nodeUtimes,
   writeFile as nodeWriteFile,
@@ -18,6 +20,8 @@ import type { LockFileSystemPort } from "../../core/runner/cross-process-lock.js
  */
 export const nodeLockFileSystem: LockFileSystemPort = {
   mkdir: (path, options) => nodeMkdir(path, options),
+  readdir: (path) => nodeReaddir(path),
+  rmdir: (path) => nodeRmdir(path),
   rm: (path, options) => nodeRm(path, options),
   stat: async (path) => {
     try {
@@ -28,7 +32,7 @@ export const nodeLockFileSystem: LockFileSystemPort = {
     }
   },
   utimes: (path, atime, mtime) => nodeUtimes(path, atime, mtime),
-  writeFile: (path, data, encoding) => nodeWriteFile(path, data, encoding),
+  writeFile: (path, data, encoding) => nodeWriteFile(path, data, { encoding, flag: "wx" }),
   readFile: async (path) => {
     try {
       return await nodeReadFile(path, "utf8");
