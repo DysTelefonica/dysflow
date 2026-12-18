@@ -87,6 +87,35 @@ const makeMemoryFs = (options: {
 };
 
 describe("cross-process-lock module API", () => {
+  it("retries empty directory removal after a transient release failure", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lease-retry-"));
+    const lock = join(root, "active.lock");
+    let failOnce = true;
+    try {
+      const release = await acquireCrossProcessAccessLock(lock, 1000, 5, {
+        ...nodeLockFileSystem,
+        rmdir: async (path) => {
+          if (failOnce) {
+            failOnce = false;
+            throw Object.assign(new Error("busy"), { code: "EPERM" });
+          }
+          await nodeLockFileSystem.rmdir(path);
+        },
+      });
+      await release();
+      expect(await nodeLockFileSystem.readdir(lock)).toEqual([]);
+      await release();
+      await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" });
+
+      const next = await acquireCrossProcessAccessLock(lock, 1000, 5, nodeLockFileSystem);
+      await release();
+      await expect(stat(next.marker)).resolves.toBeDefined();
+      await next();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses stale eviction through a directory link", async () => {
     const root = await mkdtemp(join(tmpdir(), "lease-link-"));
     const target = join(root, "target");

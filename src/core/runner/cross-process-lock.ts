@@ -263,9 +263,22 @@ export async function acquireCrossProcessAccessLock(
   while (Date.now() < deadline) {
     try {
       const marker = await createLease(lockPath, fileSystem);
-      return Object.assign(() => removeLease(lockPath, [marker], fileSystem).catch(() => {}), {
-        marker,
-      });
+      // An unlink can succeed before a transient rmdir failure. Only the owner
+      // can retry with a missing marker; eviction still requires every marker.
+      let released = false;
+      const release = async () => {
+        if (released) return;
+        try {
+          await fileSystem.rm(marker, { recursive: false, force: true }).catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+          });
+          await fileSystem.rmdir(lockPath);
+          released = true;
+        } catch {
+          // Best effort: leave the handle retryable, never remove a populated directory.
+        }
+      };
+      return Object.assign(release, { marker });
     } catch (err) {
       if (!isTransientLockContentionError(err)) throw err;
       // EEXIST: the lock dir exists and may be stale and evictable. EACCES/EPERM: a concurrent
