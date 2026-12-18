@@ -10,8 +10,8 @@ import type { DysflowError } from "../contracts/index.js";
  * staging directory under `<binaryDir>/.dysflow-transactional/<uuid>/`,
  * the actual write runs against the copy, a post-write verification step
  * runs (if supplied), and on success the copy is atomically renamed back
- * to the original binary. On ANY failure the copy is deleted and the
- * original is untouched.
+ * to the original binary. A failed replacement retains the staged copy
+ * for recovery instead of deleting it.
  *
  * Invariants (pinned by `test/adapters/vba-sync/transactional-mode.test.ts`):
  *
@@ -21,10 +21,9 @@ import type { DysflowError } from "../contracts/index.js";
  *   - The atomic commit is a single `rename(2)` syscall (Windows
  *     `MoveFileEx` / POSIX `rename`). No intermediate state where the
  *     original is partially updated is observable.
- *   - On failure (execute returns `ok:false`, OR post-write verify fails,
- *     OR the copy/rename/delete itself fails), the original is left exactly
- *     as it was. Cleanup failures retain the staging copy and surface both
- *     the original failure and the recovery path to the caller.
+ *   - A failed transaction does not overwrite the original. Other writers
+ *     can still change it: guardPublication checks for drift before rename,
+ *     but does not lock the target or make the check and rename indivisible.
  *
  * The function is pure with respect to I/O — all filesystem operations
  * go through `TransactionalFileSystemPort`. The production wiring injects
@@ -105,7 +104,7 @@ export type TransactionalWriteFailure = {
   ok: false;
   error: DysflowError;
   stagingPath: string | undefined;
-  /** SHA-256 of the original binary — guaranteed identical before and after a failure. */
+  /** SHA-256 before staging, not a claim about external changes since then. */
   originalSha256: string;
 };
 
@@ -344,12 +343,16 @@ export async function transactionalWrite<T>(
   //    which preserves the atomicity contract.
   try {
     await fileSystem.rename(stagingPath, binaryPath);
-  } catch (_err) {
+  } catch (err) {
     // The rename failed; we deliberately do NOT delete the staging copy
     // so a human can recover the data from `<stagingRoot>/<uuid>/`.
     return {
       ok: false,
-      error: TRANSACTIONAL_COMMIT_FAILED,
+      error: {
+        ...TRANSACTIONAL_COMMIT_FAILED,
+        // A Node filesystem error message may include both absolute paths.
+        details: { causeCode: toErrorLike(err).code },
+      },
       stagingPath,
       originalSha256,
     };
