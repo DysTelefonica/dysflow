@@ -210,15 +210,20 @@ export async function record(ctx, { area, tool, args = {}, options = {} }) {
   // A live harness-owned child is NOT an ordinary assertion failure. Later
   // records would be unsafe and could multiply leaked Access processes.
   if (!zombiePass) {
+    processObj.exitCode = 1;
     // Zombie attribution (#1899): on a failing zombie-check, dump the Access,
     // shell and node processes with parent PID and command line so the owning
     // process of each suite-owned Access instance can be identified. Failure path only.
-    dumpZombieDiagnostics(tool, result.childPid);
+    try {
+      dumpZombieDiagnostics(tool, result.childPid, consoleLog);
+    } catch {
+      // A best-effort dump must not mask the verdict or echo malformed process data.
+      consoleError(`ZOMBIE tool=${tool} childPid=${result.childPid} process-table-unavailable`);
+    }
     consoleError(
       `mcp-e2e: UNSAFE-STOP after ${tool} (zombie.pass=${zombiePass}). ` +
         `Aborting battery because the harness-owned child did not exit.`,
     );
-    processObj.exitCode = 1;
     throw new Error(`mcp-e2e: UNSAFE-STOP after ${tool}`);
   }
 
@@ -548,7 +553,7 @@ export function isPidOrDescendantAlive(pid, walkDescendantsFn = walkDescendantsP
 // Prints the zombie-owner report (#1899). Reads the full process table so the
 // formatter sees the child's ancestors; the formatter selects what to print.
 // Never kills anything.
-function dumpZombieDiagnostics(tool, childPid) {
+function dumpZombieDiagnostics(tool, childPid, log) {
   const ps = spawnSync(
     "powershell.exe",
     [
@@ -560,15 +565,16 @@ function dumpZombieDiagnostics(tool, childPid) {
     { encoding: "utf8", windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 },
   );
   if (ps.status !== 0 || !ps.stdout) {
-    console.log(
-      `ZOMBIE tool=${tool} childPid=${childPid} process-table-unavailable status=${ps.status} error=${ps.error?.code ?? ps.stderr?.trim() ?? "none"}`,
+    const error = ps.error?.code ? ` error=${ps.error.code}` : "";
+    log(
+      `ZOMBIE tool=${tool} childPid=${childPid} process-table-unavailable status=${ps.status}${error}`,
     );
     return;
   }
   const parsed = JSON.parse(ps.stdout);
   const rows = Array.isArray(parsed) ? parsed : [parsed];
-  console.log(`ZOMBIE tool=${tool} childPid=${childPid} rows=${rows.length}`);
-  for (const line of formatZombieReport({ rows, childPid })) console.log(line);
+  log(`ZOMBIE tool=${tool} childPid=${childPid} rows=${rows.length}`);
+  for (const line of formatZombieReport({ rows, childPid })) log(line);
 }
 
 // Samples the child's liveness with the zombie-check's own predicate every 50 ms for

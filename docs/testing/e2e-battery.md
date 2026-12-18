@@ -276,6 +276,11 @@ La batería implementa cuatro invariantes duras que viven en
 2. **Zombie-check por herramienta** — tras cada `record()`, se añade automáticamente una
    fila `${tool}:zombie-check` cuyo `pass` refleja `isOwnPidAlive(result.childPid)`. Si
    el hijo queda vivo, esa fila es FAIL y dispara `UNSAFE-STOP`.
+   Si el diagnóstico de procesos no está disponible o devuelve JSON inválido, el
+   [controlador](../../E2E_testing/_helpers/mcp-e2e-record.mjs) indica
+   `process-table-unavailable` y mantiene el PID bajo seguimiento, la parada y el código de salida 1.
+   Si PowerShell no arranca o supera el tiempo de espera, el diagnóstico incluye el código
+   de error disponible (`error=ENOENT` o `error=ETIMEDOUT`) sin mostrar el mensaje ni la salida de error.
 3. **Agregación ordinaria** — un desajuste `expected: success/error` o una aserción semántica
    registra una fila FAIL con ID estable, se persiste en el checkpoint y continúa cuando el
    harness conserva una línea base limpia. El proceso termina con código distinto de cero si

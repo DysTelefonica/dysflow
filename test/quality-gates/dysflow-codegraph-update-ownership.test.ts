@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  discoverSkillTargets,
+  SKILL_AGENT_IDS,
+} from "../../src/cli/commands/install/skills-installer.js";
 
 const repoRoot = process.cwd();
 
@@ -31,14 +35,22 @@ describe("dysflow-codegraph-update ownership contract", () => {
     const procedure = await text("skills/dysflow-codegraph-update/references/procedure.md");
 
     expect(procedure).toMatch(/exactly five runtime adapter SkillsDirs/i);
-    for (const target of [
-      "~/.config/opencode/skills/",
-      "~/.claude/skills/",
-      "~/.codex/skills/",
-      "~/.cursor/skills/",
-      "~/.pi/agent/skills/",
-    ]) {
-      expect(procedure).toContain(`\`${target}\``);
+    const home = path.resolve("fixture-home");
+    const targets = discoverSkillTargets(home, { only: SKILL_AGENT_IDS }, {});
+    expect(targets).toHaveLength(5);
+    const bullets = procedure.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/);
+    for (const { agentId, skillsDir } of targets) {
+      const expected = `~/${path.relative(home, skillsDir).replaceAll("\\", "/")}/`;
+      const line = bullets.find((item) => item.toLowerCase().startsWith(`- ${agentId}: `));
+      const documented = line?.split("`")[1];
+      if (agentId === "pi" && documented?.includes("<pi-agent-dir>")) {
+        // The procedure may specify a Pi profile root and a relative skills directory.
+        expect(line).toContain("`PI_CODING_AGENT_DIR`");
+        const fallback = /otherwise `([^`]+)`/.exec(line ?? "")?.[1];
+        expect(documented.replace("<pi-agent-dir>", fallback ?? "")).toBe(expected);
+      } else {
+        expect(documented, `Default SkillsDir for ${agentId}`).toBe(expected);
+      }
     }
     expect(procedure).toMatch(
       /not Dysflow targets.*~\/\.agents\/skills\/.*~\/\.opencode\/skills\//is,
