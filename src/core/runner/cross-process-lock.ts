@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { basename, join, posix, win32 } from "node:path";
 import { isLockAlreadyExistsError, isTransientLockContentionError } from "../utils/lock-errors.js";
 import { logSwallowedIoError } from "../utils/log-swallowed-io-error.js";
 
@@ -22,6 +22,8 @@ export const EVICTION_CLAIM_RECOVERY_CEILING_MS = CROSS_PROCESS_LOCK_STALE_MS * 
 type LockOwner = { pid: number; startedAt: string };
 
 const OWNER_RECORD_FILE = "owner.json";
+const MARKER_NAME = /^owner-[a-f0-9-]{36}\.json$/;
+type LeaseMarker = `${string}owner-${string}.json`;
 
 export class RunnerLockTimeoutError extends Error {
   constructor(
@@ -35,9 +37,13 @@ export class RunnerLockTimeoutError extends Error {
 
 export interface LockFileSystemPort {
   mkdir(path: string, options?: { recursive: boolean }): Promise<string | undefined>;
-  rm(path: string, options?: { recursive: boolean; force: boolean }): Promise<void>;
+  readdir(path: string): Promise<string[]>;
+  /** Remove the directory only if empty, in one filesystem operation. */
+  rmdir(path: string): Promise<void>;
+  rm(path: string, options: { recursive: false; force: boolean }): Promise<void>;
   stat(path: string): Promise<{ mtimeMs: number } | null>;
   utimes(path: string, atime: Date, mtime: Date): Promise<void>;
+  /** Create a new marker exclusively, without replacing an existing entry. */
   writeFile(path: string, data: string, encoding: "utf8"): Promise<void>;
   /** Reads an owner record; resolves `null` when the file is absent or unreadable. */
   readFile(path: string): Promise<string | null>;
@@ -91,13 +97,13 @@ function currentOwnerRecord(): string {
  *
  * Resolves `null` when the record is absent, unreadable, or malformed. Callers must
  * treat `null` as "identity unknown", never as "no owner" — the record write is
- * best-effort, so a legitimate lock can exist without one.
+ * best-effort in older runtimes, so a legacy lock can exist without one.
  */
 async function readOwnerRecord(
-  directoryPath: string,
+  markerPath: string,
   fileSystem: LockFileSystemPort,
 ): Promise<LockOwner | null> {
-  const raw = await fileSystem.readFile(join(directoryPath, OWNER_RECORD_FILE)).catch(() => null);
+  const raw = await fileSystem.readFile(markerPath).catch(() => null);
   if (raw === null) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -111,140 +117,133 @@ async function readOwnerRecord(
 }
 
 /**
- * Decide whether an existing eviction claim is a leaked one this caller may reclaim.
- *
- * Ordered cheapest-first so the common case (a genuine concurrent eviction) costs a
- * single `stat`:
- *
- * 1. Claim vanished — the owner released it; retrying the claim is safe.
- * 2. Claim younger than the stale window — a real eviction in flight. Back off.
- * 3. Owner unknown or provably dead — leaked. Reclaim.
- * 4. Owner appears alive but the claim outlived {@link EVICTION_CLAIM_RECOVERY_CEILING_MS} —
- *    the pid was recycled. Reclaim anyway, so eviction cannot wedge forever.
+ * The filename, not the PID or timestamp, identifies this acquisition. Even if a
+ * stale releaser resumes after replacement, its unlink and utimes cannot name
+ * the new lease. The shared directory is never removed recursively.
  */
-async function isEvictionClaimRecoverable(
-  claimPath: string,
-  staleMs: number,
-  fileSystem: LockFileSystemPort,
-): Promise<boolean> {
-  const claimInfo = await fileSystem.stat(claimPath);
-  if (claimInfo === null) return true;
-
-  const claimAgeMs = Date.now() - claimInfo.mtimeMs;
-  if (claimAgeMs <= staleMs) return false;
-
-  const owner = await readOwnerRecord(claimPath, fileSystem);
-  if (owner === null) return true;
-  if (!fileSystem.isProcessAlive(owner.pid)) return true;
-  return claimAgeMs > EVICTION_CLAIM_RECOVERY_CEILING_MS;
+async function createLease(directory: string, fs: LockFileSystemPort): Promise<LeaseMarker> {
+  const name = `owner-${randomUUID()}.json`;
+  const marker = join(directory, name) as LeaseMarker;
+  await fs.mkdir(directory, { recursive: false });
+  let published = false;
+  try {
+    await fs.writeFile(marker, currentOwnerRecord(), "utf8");
+    published = true;
+    // A delayed rmdir may have removed our still-empty directory. If this
+    // write landed in a replacement, never enter alongside its owner.
+    const entries = await fs.readdir(directory);
+    if (entries.length === 1 && entries[0] === name) return marker;
+    throw Object.assign(new Error("Lock changed during acquisition"), { code: "EEXIST" });
+  } catch (error) {
+    // Exclusive create may have succeeded before writing the contents failed.
+    // EEXIST before publication belongs to another acquisition.
+    if (published || !isLockAlreadyExistsError(error)) {
+      await fs.rm(marker, { recursive: false, force: true }).catch(() => {});
+    }
+    await releaseCrossProcessAccessLock(directory, fs);
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      throw Object.assign(new Error("Lock disappeared during acquisition"), { code: "EEXIST" });
+    }
+    throw error;
+  }
 }
 
-/**
- * Take the sibling eviction claim, reclaiming it first when a previous evictor leaked it.
- *
- * `mkdir` is the only directory operation that is reliably atomic-exclusive on Windows
- * (`rename` is not: two concurrent renames of the same source can BOTH succeed, verified
- * empirically), so it stays the exclusion primitive. The addition for #1134 is that
- * `EEXIST` is no longer an unconditional "someone else owns this": a claim whose owner
- * died is removed and re-taken. Losing the re-take race is correct — the winner is
- * another live evictor, so backing off preserves single-evictor semantics.
- */
+type StaleLease = { markers: string[]; owner: LockOwner | null };
+
+/** Empty and owner.json-only directories are recoverable legacy locks. */
+async function staleLease(
+  directory: string,
+  staleMs: number,
+  fs: LockFileSystemPort,
+  claim = false,
+): Promise<StaleLease | null> {
+  const names = await fs.readdir(directory).catch(() => null);
+  if (!names) return null;
+  const legacy = !names.length || names.includes(OWNER_RECORD_FILE);
+  const info = legacy ? await fs.stat(directory) : null;
+  if (legacy && (!info || Date.now() - info.mtimeMs <= staleMs)) return null;
+  const markers: string[] = [];
+  let owner: LockOwner | null = null;
+  // Multiple markers can remain if publishers crashed before checking exclusivity.
+  for (const name of names.sort()) {
+    const marker = join(directory, name);
+    if (name !== OWNER_RECORD_FILE && !MARKER_NAME.test(name)) return null;
+    const lease = name === OWNER_RECORD_FILE ? info : await fs.stat(marker);
+    if (!lease || Date.now() - lease.mtimeMs <= staleMs) return null;
+    markers.push(marker);
+    if (claim || name === OWNER_RECORD_FILE) owner = await readOwnerRecord(marker, fs);
+    if (
+      claim &&
+      owner &&
+      Date.now() - lease.mtimeMs <= EVICTION_CLAIM_RECOVERY_CEILING_MS &&
+      fs.isProcessAlive(owner.pid)
+    ) {
+      return null;
+    }
+  }
+  return { markers, owner };
+}
+
+async function removeLease(directory: string, markers: string[], fs: LockFileSystemPort) {
+  for (const marker of markers) await fs.rm(marker, { recursive: false, force: false });
+  await fs.rmdir(directory);
+}
+
+/** Reclaim leaked claims without trusting a recycled PID indefinitely (#1134). */
 async function takeEvictionClaim(
   claimPath: string,
   staleMs: number,
-  fileSystem: LockFileSystemPort,
-): Promise<boolean> {
+  fs: LockFileSystemPort,
+): Promise<string | null> {
   try {
-    await fileSystem.mkdir(claimPath, { recursive: false });
-    await fileSystem
-      .writeFile(join(claimPath, OWNER_RECORD_FILE), currentOwnerRecord(), "utf8")
-      .catch(() => {});
-    return true;
-  } catch (err) {
-    if (!isLockAlreadyExistsError(err)) return false;
+    return await createLease(claimPath, fs);
+  } catch (error) {
+    if (!isLockAlreadyExistsError(error)) return null;
   }
-
-  if (!(await isEvictionClaimRecoverable(claimPath, staleMs, fileSystem))) return false;
-
+  const leaked = await staleLease(claimPath, staleMs, fs, true);
+  if (!leaked) return null;
   try {
-    await fileSystem.rm(claimPath, { recursive: true, force: true });
-  } catch (err) {
-    // The leaked claim is still undeletable (typically Windows DELETE_PENDING). Report it
-    // instead of swallowing: a claim that never becomes reclaimable is the failure this
-    // recovery path exists to make visible.
-    logSwallowedIoError("cross-process-lock:claim-recovery-failed", err);
-    return false;
-  }
-
-  try {
-    await fileSystem.mkdir(claimPath, { recursive: false });
-    await fileSystem
-      .writeFile(join(claimPath, OWNER_RECORD_FILE), currentOwnerRecord(), "utf8")
-      .catch(() => {});
-    return true;
-  } catch {
-    return false;
+    await removeLease(claimPath, leaked.markers, fs);
+    return await createLease(claimPath, fs);
+  } catch (error) {
+    if (!isLockAlreadyExistsError(error)) {
+      logSwallowedIoError("cross-process-lock:claim-recovery-failed", error);
+    }
+    return null;
   }
 }
 
-/**
- * Atomically claim and remove a stale lock directory.
- *
- * A naive `stat`-then-`rm` is a TOCTOU race: two acquirers can both see the lock as
- * stale and both `rm` it, with the second deletion wiping out a *fresh* lock the first
- * acquirer just created — breaking mutual exclusion. Eviction therefore takes a sibling
- * claim directory (see {@link takeEvictionClaim}) so exactly one caller proceeds.
- *
- * The claim alone is not trusted with correctness. Before removing the lock this
- * re-reads the lock's owner record and refuses when it no longer matches the instance
- * observed as stale: a lock replaced under the claim belongs to a new acquirer and must
- * survive. Both reads returning `null` (legacy locks, or a best-effort owner write that
- * failed) is treated as "unchanged" so pre-existing locks stay evictable.
- *
- * @returns `true` when this call evicted the stale lock, `false` otherwise (lock missing,
- *          not stale, replaced under the claim, or being evicted by another acquirer).
- */
+/** Recheck freshness under the sibling claim; only remove the observed generation. */
 export async function evictStaleLock(
   lockPath: string,
   staleMs: number,
   fileSystem: LockFileSystemPort,
 ): Promise<boolean> {
-  const info = await fileSystem.stat(lockPath);
-  if (info === null || Date.now() - info.mtimeMs <= staleMs) return false;
-  const observedOwner = await readOwnerRecord(lockPath, fileSystem);
-
+  const observed = await staleLease(lockPath, staleMs, fileSystem);
+  if (!observed) return false;
   const claimPath = `${lockPath}.evicting`;
-  if (!(await takeEvictionClaim(claimPath, staleMs, fileSystem))) return false;
-
+  const claim = await takeEvictionClaim(claimPath, staleMs, fileSystem);
+  if (!claim) return false;
   try {
-    // Re-check under the claim: the lock may have been refreshed since the first stat.
-    const current = await fileSystem.stat(lockPath);
-    if (current === null || Date.now() - current.mtimeMs <= staleMs) return false;
-
-    const currentOwner = await readOwnerRecord(lockPath, fileSystem);
-    if (!isSameLockInstance(observedOwner, currentOwner)) return false;
-
-    try {
-      await fileSystem.rm(lockPath, { recursive: true, force: true });
-      return true;
-    } catch {
+    const current = await staleLease(lockPath, staleMs, fileSystem);
+    if (
+      !current ||
+      current.markers.length !== observed.markers.length ||
+      current.markers.some((path, i) => path !== observed.markers[i]) ||
+      current.owner?.pid !== observed.owner?.pid ||
+      current.owner?.startedAt !== observed.owner?.startedAt
+    ) {
       return false;
     }
+    await removeLease(lockPath, observed.markers, fileSystem);
+    return true;
+  } catch {
+    return false;
   } finally {
-    await fileSystem.rm(claimPath, { recursive: true, force: true }).catch((err: unknown) => {
-      // The claim survives this failure. It is no longer permanent — the next acquirer
-      // reclaims it once it ages past the stale window — but it does cost that acquirer
-      // one wasted eviction round, so it is worth a diagnostic.
+    await removeLease(claimPath, [claim], fileSystem).catch((err: unknown) => {
       logSwallowedIoError("cross-process-lock:claim-release-failed", err);
     });
   }
-}
-
-/** Compare two owner records; two unknown identities count as unchanged. */
-function isSameLockInstance(observed: LockOwner | null, current: LockOwner | null): boolean {
-  if (observed === null && current === null) return true;
-  if (observed === null || current === null) return false;
-  return observed.pid === current.pid && observed.startedAt === current.startedAt;
 }
 
 /**
@@ -252,26 +251,34 @@ function isSameLockInstance(observed: LockOwner | null, current: LockOwner | nul
  * If the existing lock is older than CROSS_PROCESS_LOCK_STALE_MS it is considered
  * stale and evicted so a new acquirer can take over.
  *
- * Returns a release function (best-effort directory removal).
+ * The release closure and its heartbeat target belong to this acquisition only.
  */
 export async function acquireCrossProcessAccessLock(
   lockPath: string,
   timeoutMs: number,
   sleepMs: number,
   fileSystem: LockFileSystemPort,
-): Promise<() => Promise<void>> {
+): Promise<(() => Promise<void>) & { readonly marker: LeaseMarker }> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      await fileSystem.mkdir(lockPath, { recursive: false });
-      // Write owner identity so a future acquirer can log who held the lock, and so
-      // `evictStaleLock` can tell this lock instance apart from a replacement (#1134).
-      await fileSystem
-        .writeFile(join(lockPath, OWNER_RECORD_FILE), currentOwnerRecord(), "utf8")
-        .catch(() => {});
-      return async () => {
-        await releaseCrossProcessAccessLock(lockPath, fileSystem);
+      const marker = await createLease(lockPath, fileSystem);
+      // An unlink can succeed before a transient rmdir failure. Only the owner
+      // can retry with a missing marker; eviction still requires every marker.
+      let released = false;
+      const release = async () => {
+        if (released) return;
+        try {
+          await fileSystem.rm(marker, { recursive: false, force: true }).catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+          });
+          await fileSystem.rmdir(lockPath);
+          released = true;
+        } catch {
+          // Best effort: leave the handle retryable, never remove a populated directory.
+        }
       };
+      return Object.assign(release, { marker });
     } catch (err) {
       if (!isTransientLockContentionError(err)) throw err;
       // EEXIST: the lock dir exists and may be stale and evictable. EACCES/EPERM: a concurrent
@@ -289,15 +296,16 @@ export async function acquireCrossProcessAccessLock(
   throw new RunnerLockTimeoutError(lockPath, timeoutMs);
 }
 
+/** A path alone permits only an empty-directory cleanup, never a lease unlink. */
 export async function releaseCrossProcessAccessLock(
   lockPath: string,
   fileSystem: LockFileSystemPort,
 ): Promise<void> {
-  await fileSystem.rm(lockPath, { recursive: true, force: true }).catch(() => {});
+  await fileSystem.rmdir(lockPath).catch(() => {});
 }
 
 /**
- * While a process holds the cross-process lock it must periodically refresh the lock dir
+ * While a process holds the cross-process lock it must periodically refresh its own lease
  * mtime so that a concurrent acquirer never sees it as stale.  The interval is half the
  * stale threshold so at least one heartbeat always falls inside a legitimate hold window.
  *
@@ -306,7 +314,7 @@ export async function releaseCrossProcessAccessLock(
  * The returned handle allows callers to call `unref()` when needed.
  */
 export function startLockHeartbeat(
-  lockPath: string,
+  marker: LeaseMarker,
   fileSystem: LockFileSystemPort,
   stopSignal?: AbortSignal,
   // F3b (#620): the default is a silent no-op so callers that do not care about
@@ -319,11 +327,14 @@ export function startLockHeartbeat(
     /* F3b: silent no-op when no caller-supplied sink */
   },
 ): NodeJS.Timeout {
+  if (!MARKER_NAME.test(basename(marker))) {
+    throw new TypeError("Heartbeat requires the marker returned by lock acquisition");
+  }
   const intervalMs = CROSS_PROCESS_LOCK_STALE_MS / 2;
   const handle = setInterval(() => {
     const now = new Date();
-    fileSystem.utimes(lockPath, now, now).catch((error: unknown) => {
-      // ENOENT means the lock dir is gone — the lock has already been released, which is the
+    fileSystem.utimes(marker, now, now).catch((error: unknown) => {
+      // ENOENT means this lease is gone — the lock has already been released, which is the
       // normal teardown race, not a failure. Any other error means the heartbeat could not
       // refresh the mtime; left unobserved, a persistent failure lets a concurrent acquirer
       // declare this live lock stale and steal it, breaking mutual exclusion. Surface it.
@@ -452,7 +463,12 @@ export async function runWithAccessExecutionLock<T>(
       fileSystem,
     );
     // F3b (#620): thread the optional heartbeat error sink through to the heartbeat.
-    const stopHeartbeat = startLockHeartbeat(lockPath, fileSystem, undefined, onHeartbeatError);
+    const stopHeartbeat = startLockHeartbeat(
+      releaseCrossProcessLock.marker,
+      fileSystem,
+      undefined,
+      onHeartbeatError,
+    );
     try {
       return await work();
     } finally {
