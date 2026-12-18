@@ -618,7 +618,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // the compose layer pure and testable (sync-binary.ts has zero I/O
     // imports); only the adapter bridge here touches Access / PowerShell.
     if (toolName === "sync_binary") {
-      return this.executeSyncBinary(params);
+      return this.executeSyncBinary(params, options);
     }
 
     if (VbaOperationsAdapter.handles(toolName)) {
@@ -663,9 +663,22 @@ export class VbaSyncAdapter implements VbaSyncPort {
    */
   private async executeSyncBinary(
     params: Record<string, unknown>,
+    options?: VbaSyncExecutionOptions,
+  ): Promise<OperationResult<unknown>> {
+    if (params.transactional === true && params.apply === true && params.dryRun !== true) {
+      return this.modulesAdapter.withStagedImports(params, options?.signal, (modules) =>
+        this.runSyncWorkflow(params, modules),
+      );
+    }
+    return this.runSyncWorkflow(params, this.modulesAdapter);
+  }
+
+  private async runSyncWorkflow(
+    params: Record<string, unknown>,
+    modules: VbaModulesAdapter,
   ): Promise<OperationResult<unknown>> {
     const startTime = Date.now();
-    const adapter = this.buildSyncBinaryAdapter();
+    const adapter = this.buildSyncBinaryAdapter(modules);
     const result = await runSyncBinary({
       adapter,
       input: {
@@ -703,6 +716,15 @@ export class VbaSyncAdapter implements VbaSyncPort {
     if ("error" in result) {
       return failureResult(result.error, { durationMs });
     }
+    if (params.transactional === true && result.execution && !result.ok) {
+      return failureResult(
+        createDysflowError(
+          "TRANSACTIONAL_VERIFY_FAILED",
+          "Staged sync has unresolved differences; no binary changes were published.",
+        ),
+        { durationMs },
+      );
+    }
     // Issue #1169 — stamp the success envelope with the EFFECTIVE
     // destinationRoot + provenance tag. The orchestrator's own
     // `resolveExecutionTarget` already honors `params.destinationRoot`
@@ -727,20 +749,19 @@ export class VbaSyncAdapter implements VbaSyncPort {
    * Every method forwards to `this.modulesAdapter.execute(...)` so the
    * existing write-gate / preflight / registry tracking applies uniformly.
    */
-  private buildSyncBinaryAdapter(): SyncBinaryAdapterLike {
+  private buildSyncBinaryAdapter(modules: VbaModulesAdapter): SyncBinaryAdapterLike {
     return {
-      resolveDirectoryScope: (directory, input) =>
-        this.modulesAdapter.resolveSyncDirectory(directory, input),
-      runVerify: (verifyParams) => this.runSyncBinaryVerify(verifyParams),
+      resolveDirectoryScope: (directory, input) => modules.resolveSyncDirectory(directory, input),
+      runVerify: (verifyParams) => this.runSyncBinaryVerify(verifyParams, modules),
       runImportModules: (importParams) =>
-        this.modulesAdapter.execute("import_modules", importParams),
-      runExportModules: (exportParams) =>
-        this.modulesAdapter.execute("export_modules", exportParams),
+        modules.execute("import_modules", { ...importParams, transactional: false }),
+      runExportModules: (exportParams) => modules.execute("export_modules", exportParams),
     };
   }
 
   private async runSyncBinaryVerify(
     params: Record<string, unknown>,
+    modules: VbaModulesAdapter,
   ): Promise<
     | { ok: true; summary: SyncVerifySummary }
     | { ok: false; error: import("../../core/contracts/index.js").DysflowError }
@@ -748,7 +769,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // Access and source files may change outside Dysflow between any two calls.
     // Pre- and post-sync evidence must come from a live comparison, never a
     // process-local snapshot keyed only by paths/options (#1817).
-    const verifyResult = await this.modulesAdapter.execute("verify_code", params);
+    const verifyResult = await modules.execute("verify_code", params);
     if (!verifyResult.ok) {
       return { ok: false, error: verifyResult.error };
     }
@@ -786,7 +807,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     if (!target.ok) return target;
     const strict = this.validateStrictContext(params, target.data);
     if (!strict.ok) return strict;
-    const accessPath = target.data.accessPath;
+    const accessPath = executionOptions?.stagedAccessPath ?? target.data.accessPath;
     const destinationRoot = target.data.destinationRoot;
     const password = this.accessPassword;
     const explicitTimeoutMs =

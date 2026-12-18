@@ -26,6 +26,7 @@ import { runListVbaModules } from "../../core/services/list-vba-modules-service.
 import { resolveSyncSelection } from "../../core/services/sync-directory-selection.js";
 import {
   cleanupOrphanedTransactionalCopies,
+  type TransactionalWriteInput,
   transactionalWrite,
 } from "../../core/services/transactional-write.js";
 import {
@@ -268,7 +269,12 @@ export interface VbaModulesOrchestrator {
     toolName: string,
     params: Record<string, unknown>,
     mapping: DirectMapping,
-    options?: { trackedAccessPath?: string; trackedProjectRoot?: string },
+    options?: {
+      trackedAccessPath?: string;
+      trackedProjectRoot?: string;
+      stagedAccessPath?: string;
+      signal?: AbortSignal;
+    },
   ): Promise<OperationResult<unknown>>;
 }
 
@@ -441,6 +447,7 @@ export class VbaModulesAdapter {
     private readonly fileSystem: ComparisonFileSystemPort = nodeComparisonFileSystem,
     private readonly controlPropertyReader: ControlPropertyReader = new NoopControlPropertyReader(),
     verifyBaseStore?: VerifyBaseStorePort,
+    private readonly staged = false,
   ) {
     // Issue #1890 — last-synced base snapshot, local state under the project's
     // `.dysflow/runtime/verify-base/`.
@@ -521,6 +528,124 @@ export class VbaModulesAdapter {
       );
     }
 
+    return this.withStage(target, binaryPath, {
+      execute: async (stagingPath) =>
+        this.orchestrator.executeMappedTool(
+          toolName,
+          { ...effectiveParams, accessPath: stagingPath },
+          mapping,
+          {
+            trackedAccessPath: binaryPath,
+            trackedProjectRoot:
+              (target as { owningProjectRoot?: string }).owningProjectRoot ?? target.projectRoot,
+          },
+        ),
+    });
+  }
+
+  /** One snapshot, including both comparisons. Nothing from a failed attempt
+   * is published to the original database's comparison or persistence state. */
+  async withStagedImports<T>(
+    params: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    run: (adapter: VbaModulesAdapter) => Promise<OperationResult<T>>,
+  ): Promise<OperationResult<T>> {
+    const started = Date.now();
+    if (signal?.aborted)
+      return failureResult(createDysflowError("VBA_MANAGER_ABORTED", "Import cancelled."));
+    const resolved = await this.orchestrator.resolveExecutionTarget(params);
+    if (!resolved.ok) return resolved;
+    const target = resolved.data;
+    const strict = this.orchestrator.validateStrictContext(params, target);
+    if (!strict.ok) return strict;
+    const binaryPath = target.accessPath;
+    if (!binaryPath)
+      return failureResult(
+        createDysflowError("INVALID_INPUT", "Transactional import requires a resolved binary."),
+      );
+    const canonical = { accessPath: binaryPath, projectRoot: target.projectRoot };
+    const updates: Array<() => Promise<void>> = [];
+    let wrote = false;
+    const deferred: VerifyBaseStorePort = {
+      available: () => this.verifyBaseStore.available(canonical),
+      list: () => this.verifyBaseStore.list(canonical),
+      put: async (_, entry) => {
+        if (wrote) updates.push(() => this.verifyBaseStore.put(canonical, entry));
+      },
+      invalidate: async (_, entry) => {
+        updates.push(() => this.verifyBaseStore.invalidate(canonical, entry));
+      },
+    };
+    const transaction = await this.withStage<OperationResult<T>>(target, binaryPath, {
+      guardPublication: { signal },
+      shouldPublish: () => wrote,
+      execute: async (stagingPath) => {
+        const owner = this.orchestrator;
+        const staged = new VbaModulesAdapter(
+          {
+            ...owner,
+            resolveExecutionTarget: async () =>
+              successResult({ ...target, accessPath: stagingPath }),
+            validateStrictContext: (p) => owner.validateStrictContext(p, target),
+            runPreflightCleanup: () => owner.runPreflightCleanup(target),
+            executeMappedTool: async (tool, p, mapping) => {
+              if (tool !== "import_modules")
+                return failureResult(
+                  createDysflowError(
+                    "INVALID_INPUT",
+                    "Only imports can write to a staged sync binary.",
+                  ),
+                );
+              if (signal?.aborted)
+                return failureResult(
+                  createDysflowError("VBA_MANAGER_ABORTED", "Import cancelled."),
+                );
+              wrote = true;
+              return owner.executeMappedTool(tool, p, mapping, {
+                trackedAccessPath: binaryPath,
+                stagedAccessPath: stagingPath,
+                signal,
+              });
+            },
+          },
+          this.fileSystem,
+          this.controlPropertyReader,
+          deferred,
+          true,
+        );
+        const inner = await run(staged);
+        return inner.ok ? { ok: true, data: inner } : { ok: false, error: inner.error };
+      },
+    });
+    if (!transaction.ok) return transaction;
+    const result = transaction.data;
+    if (!result.ok || !wrote) return result;
+    result.durationMs = Date.now() - started;
+    result.diagnostics.push(...transaction.diagnostics);
+    if (transaction.metadata)
+      result.metadata = mergeOperationMetadata(result.metadata, transaction.metadata);
+    recordPersistence(binaryPath);
+    for (const update of updates) {
+      try {
+        await update();
+      } catch {
+        result.diagnostics.push({
+          level: "warning",
+          source: "verify-base",
+          message:
+            "Binary committed; failed to update the comparison baseline. Re-run verify_code.",
+        });
+        break;
+      }
+    }
+    return result;
+  }
+
+  private async withStage<T>(
+    target: VbaModulesExecutionTarget,
+    binaryPath: string,
+    options: Pick<TransactionalWriteInput<T>, "execute" | "shouldPublish" | "guardPublication">,
+  ): Promise<OperationResult<T>> {
     const stagingRoot = join(dirname(binaryPath), TRANSACTIONAL_STAGING_DIR);
     // Staging used to live under the project root; keep sweeping that
     // location so copies orphaned by older releases are still reclaimed.
@@ -542,46 +667,58 @@ export class VbaModulesAdapter {
       stagingRoot,
     });
 
-    const txResult = await transactionalWrite({
+    const txResult = await transactionalWrite<T>({
       fileSystem: nodeTransactionalFileSystem,
       stagingRoot,
       binaryPath,
-      execute: async (stagingPath) => {
-        const innerParams = { ...effectiveParams, accessPath: stagingPath };
-        const innerResult = await this.orchestrator.executeMappedTool(
-          toolName,
-          innerParams,
-          mapping,
-          {
-            trackedAccessPath: binaryPath,
-            trackedProjectRoot:
-              (target as { owningProjectRoot?: string }).owningProjectRoot ?? target.projectRoot,
-          },
-        );
-        if (!innerResult.ok) {
-          return { ok: false as const, error: innerResult.error };
-        }
-        return { ok: true as const, data: innerResult.data };
-      },
-    });
+      ...options,
+    }).catch(() => undefined);
     // Remove the dedicated staging directory once it is empty, so no stray
     // folder is left beside the user's binary. rmdir refuses a non-empty
     // directory, so a concurrent transaction or a retained copy is safe.
     await rmdir(stagingRoot).catch(() => undefined);
 
+    if (!txResult)
+      return failureResult(
+        createDysflowError(
+          "TRANSACTIONAL_IO_ERROR",
+          "Could not prepare the transaction. Check the original binary and permissions.",
+        ),
+      );
     if (!txResult.ok) {
-      return failureResult(txResult.error, {
+      const retained =
+        txResult.stagingPath &&
+        (txResult.error.code === "TRANSACTIONAL_COMMIT_FAILED" ||
+          txResult.error.code === "TRANSACTIONAL_ROLLBACK_FAILED");
+      const error = retained
+        ? {
+            ...txResult.error,
+            details: { ...txResult.error.details, stagingPath: txResult.stagingPath },
+          }
+        : txResult.error;
+      return failureResult(error, {
         diagnostics: [
           {
             level: "info",
             source: "transactional",
-            message: `transactional rollback: original SHA-256 ${txResult.originalSha256} preserved.`,
+            message: options.guardPublication
+              ? `Transaction not published. Initial SHA-256: ${txResult.originalSha256}.`
+              : `transactional rollback: original SHA-256 ${txResult.originalSha256} preserved.`,
           },
         ],
       });
     }
 
     return successResult(txResult.data, {
+      diagnostics: txResult.cleanupPending
+        ? [
+            {
+              level: "warning",
+              source: "transactional",
+              message: "Binary committed; staging directory cleanup is pending.",
+            },
+          ]
+        : [],
       metadata: {
         transactional: {
           stagingPath: txResult.stagingPath,
@@ -833,6 +970,14 @@ export class VbaModulesAdapter {
         this.getComparisonContext(),
         this.fileSystem,
       );
+      if (verifyResult.ok && this.staged && verifyResult.data.warnings?.length) {
+        return failureResult(
+          createDysflowError(
+            "TRANSACTIONAL_VERIFY_FAILED",
+            "Incomplete staged comparison. Resolve verify_code warnings before retrying.",
+          ),
+        );
+      }
       if (verifyResult.ok) {
         const accessPath = await this.resolveAccessPathForRecording(params);
         if (accessPath !== undefined) {
@@ -1809,6 +1954,7 @@ export class VbaModulesAdapter {
   private async resolveAccessPathForRecording(
     params: Record<string, unknown>,
   ): Promise<string | undefined> {
+    if (this.staged) return undefined;
     try {
       const target = await this.orchestrator.resolveExecutionTarget(params);
       if (!target.ok) return undefined;
