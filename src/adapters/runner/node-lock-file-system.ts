@@ -1,15 +1,21 @@
 import {
+  lstat,
   mkdir as nodeMkdir,
   readdir as nodeReaddir,
   readFile as nodeReadFile,
   rm as nodeRm,
   rmdir as nodeRmdir,
-  stat as nodeStat,
   utimes as nodeUtimes,
   writeFile as nodeWriteFile,
 } from "node:fs/promises";
 import { tmpdir as nodeTmpdir } from "node:os";
+import { dirname } from "node:path";
 import type { LockFileSystemPort } from "../../core/runner/cross-process-lock.js";
+
+// Check at the I/O boundary, including delayed cleanup after a directory swap.
+async function requireDirectory(path: string) {
+  if (!(await lstat(path)).isDirectory()) throw new Error("Unsafe lock directory");
+}
 
 /**
  * Node-backed {@link LockFileSystemPort}. This is the production filesystem adapter for the
@@ -20,21 +26,40 @@ import type { LockFileSystemPort } from "../../core/runner/cross-process-lock.js
  */
 export const nodeLockFileSystem: LockFileSystemPort = {
   mkdir: (path, options) => nodeMkdir(path, options),
-  readdir: (path) => nodeReaddir(path),
-  rmdir: (path) => nodeRmdir(path),
-  rm: (path, options) => nodeRm(path, options),
+  readdir: async (path) => {
+    await requireDirectory(path);
+    return nodeReaddir(path);
+  },
+  rmdir: async (path) => {
+    await requireDirectory(path);
+    return nodeRmdir(path);
+  },
+  rm: async (path, options) => {
+    await requireDirectory(dirname(path));
+    return nodeRm(path, options);
+  },
   stat: async (path) => {
     try {
-      const s = await nodeStat(path);
+      const s = await lstat(path);
+      if (s.isSymbolicLink()) return null;
       return { mtimeMs: s.mtimeMs };
     } catch {
       return null;
     }
   },
-  utimes: (path, atime, mtime) => nodeUtimes(path, atime, mtime),
-  writeFile: (path, data, encoding) => nodeWriteFile(path, data, { encoding, flag: "wx" }),
+  utimes: async (path, atime, mtime) => {
+    await requireDirectory(dirname(path));
+    if (!(await lstat(path)).isFile()) throw new Error("Unsafe lease marker");
+    await nodeUtimes(path, atime, mtime);
+  },
+  writeFile: async (path, data, encoding) => {
+    await requireDirectory(dirname(path));
+    await nodeWriteFile(path, data, { encoding, flag: "wx" });
+  },
   readFile: async (path) => {
     try {
+      await requireDirectory(dirname(path));
+      if (!(await lstat(path)).isFile()) return null;
       return await nodeReadFile(path, "utf8");
     } catch {
       return null;

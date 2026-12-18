@@ -3,7 +3,7 @@
  *
  * Validates the injectability of the in-process serialized lock map.
  */
-import { mkdir, rm, stat, utimes } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,7 @@ import {
  * `node:path`, which emits backslashes on Windows, so a fake that keys on the raw
  * string silently misses every read there and passes for the wrong reason.
  */
+const testMarker = "/locks/x.lock/owner-00000000-0000-4000-8000-000000000000.json";
 const normalize = (path: string): string => path.replace(/\\/g, "/");
 
 /** Mutable in-memory filesystem good enough to model the claim protocol. */
@@ -86,6 +87,72 @@ const makeMemoryFs = (options: {
 };
 
 describe("cross-process-lock module API", () => {
+  it("refuses stale eviction through a directory link", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lease-link-"));
+    const target = join(root, "target");
+    const link = join(root, "linked.lock");
+    try {
+      await mkdir(target);
+      await writeFile(join(target, "owner.json"), "unrelated");
+      await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+      await utimes(target, new Date(0), new Date(0));
+      expect(await evictStaleLock(link, 1000, nodeLockFileSystem)).toBe(false);
+      expect(await readFile(join(target, "owner.json"), "utf8")).toBe("unrelated");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects directory heartbeats and keeps a standalone lease fresh", async () => {
+    vi.useFakeTimers();
+    const fs = makeMemoryFs({ entries: new Map() });
+    const path = "/standalone.lock";
+    try {
+      const release = await acquireCrossProcessAccessLock(path, 100, 1, fs);
+      // @ts-expect-error Old JavaScript callers must not silently renew only the directory.
+      expect(() => startLockHeartbeat(path, fs)).toThrow(/marker/i);
+      const timer = startLockHeartbeat(release.marker, fs);
+      await vi.advanceTimersByTimeAsync(CROSS_PROCESS_LOCK_STALE_MS * 2);
+      expect(await evictStaleLock(path, CROSS_PROCESS_LOCK_STALE_MS, fs)).toBe(false);
+      clearInterval(timer);
+      await release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cleans a partly written marker so the next acquisition need not wait for expiry", async () => {
+    const fs = makeMemoryFs({ entries: new Map() });
+    const path = "/failed.lock";
+    await expect(
+      acquireCrossProcessAccessLock(path, 100, 1, {
+        ...fs,
+        writeFile: async (marker) => {
+          await fs.writeFile(marker, "{", "utf8");
+          throw Object.assign(new Error("full"), { code: "ENOSPC" });
+        },
+      }),
+    ).rejects.toMatchObject({ code: "ENOSPC" });
+    const release = await acquireCrossProcessAccessLock(path, 100, 1, fs);
+    await release();
+  });
+
+  it("does not unlink a colliding marker on exclusive create failure", async () => {
+    const fs = makeMemoryFs({ entries: new Map() });
+    const path = "/collision.lock";
+    await expect(
+      acquireCrossProcessAccessLock(path, 50, 5, {
+        ...fs,
+        writeFile: async (marker) => {
+          await fs.writeFile(marker, "existing", "utf8");
+          throw Object.assign(new Error("exists"), { code: "EEXIST" });
+        },
+      }),
+    ).rejects.toThrow(RunnerLockTimeoutError);
+    const [existing] = await fs.readdir(path);
+    if (!existing) throw new Error("Missing colliding marker");
+    expect(await fs.readFile(join(path, existing))).toBe("existing");
+  });
   describe("getCrossProcessLockPath", () => {
     it("returns a deterministic path for a given access path", () => {
       const path1 = getCrossProcessLockPath("C:/data/finance.accdb");
@@ -363,17 +430,15 @@ describe("cross-process-lock module API", () => {
     });
 
     it("startLockHeartbeat returns a NodeJS.Timeout handle", () => {
-      const dbPath = join(tmpdir(), "heartbeat-test-deterministic.accdb");
-      const handle = startLockHeartbeat(dbPath, nodeLockFileSystem);
+      const handle = startLockHeartbeat(testMarker, nodeLockFileSystem);
       expect(typeof handle).toBe("object");
       expect(handle).not.toBeNull();
       clearInterval(handle);
     });
 
     it("startLockHeartbeat accepts an AbortSignal and auto-stops when it fires", () => {
-      const dbPath = join(tmpdir(), "heartbeat-abort-test-deterministic.accdb");
       const ac = new AbortController();
-      const handle = startLockHeartbeat(dbPath, nodeLockFileSystem, ac.signal);
+      const handle = startLockHeartbeat(testMarker, nodeLockFileSystem, ac.signal);
       expect(typeof handle).toBe("object");
       ac.abort();
       clearInterval(handle);
@@ -400,7 +465,7 @@ describe("cross-process-lock module API", () => {
           throw err;
         },
       });
-      const handle = startLockHeartbeat("/locks/x.lock", fileSystem, undefined, (error) =>
+      const handle = startLockHeartbeat(testMarker, fileSystem, undefined, (error) =>
         errors.push(error),
       );
       try {
@@ -422,7 +487,7 @@ describe("cross-process-lock module API", () => {
           throw err;
         },
       });
-      const handle = startLockHeartbeat("/locks/x.lock", fileSystem, undefined, (error) =>
+      const handle = startLockHeartbeat(testMarker, fileSystem, undefined, (error) =>
         errors.push(error),
       );
       try {
@@ -507,7 +572,7 @@ describe("cross-process-lock module API", () => {
         });
         // F3b: call startLockHeartbeat WITHOUT supplying onHeartbeatError.
         // The default must be a silent no-op.
-        const handle = startLockHeartbeat("/locks/x.lock", fileSystem);
+        const handle = startLockHeartbeat(testMarker, fileSystem);
         try {
           await vi.advanceTimersByTimeAsync(CROSS_PROCESS_LOCK_STALE_MS / 2);
           // Flush any pending microtasks from the fire-and-forget catch handler.

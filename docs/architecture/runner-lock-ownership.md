@@ -31,6 +31,13 @@ creation and empty-only directory removal like the [Node adapter](../../src/adap
 Use the release function returned by acquisition; a directory path alone
 cannot release an active lease.
 
+Standalone callers must pass the returned `release.marker` to
+`startLockHeartbeat`, not the directory. Directory arguments throw before
+starting a timer. The Node adapter rejects linked lock directories (including
+junctions) when listing and cleaning them. These checks do not replace OS
+permissions on the lock root. Failed writes clean up a partial marker without
+removing another owner's marker on an exclusive-create collision.
+
 The [ownership tests](../../test/core/runner/cross-process-lock.test.ts)
 delay heartbeat and cleanup across takeover. The [runner test](../../test/core/runner/access-runner-lock-heartbeat.test.ts)
 checks renewal past the initial deadline on a real temporary filesystem.

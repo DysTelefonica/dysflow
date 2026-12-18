@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { basename, join, posix, win32 } from "node:path";
 import { isLockAlreadyExistsError, isTransientLockContentionError } from "../utils/lock-errors.js";
 import { logSwallowedIoError } from "../utils/log-swallowed-io-error.js";
 
@@ -22,6 +22,8 @@ export const EVICTION_CLAIM_RECOVERY_CEILING_MS = CROSS_PROCESS_LOCK_STALE_MS * 
 type LockOwner = { pid: number; startedAt: string };
 
 const OWNER_RECORD_FILE = "owner.json";
+const MARKER_NAME = /^owner-[a-f0-9-]{36}\.json$/;
+type LeaseMarker = `${string}owner-${string}.json`;
 
 export class RunnerLockTimeoutError extends Error {
   constructor(
@@ -119,9 +121,9 @@ async function readOwnerRecord(
  * stale releaser resumes after replacement, its unlink and utimes cannot name
  * the new lease. The shared directory is never removed recursively.
  */
-async function createLease(directory: string, fs: LockFileSystemPort): Promise<string> {
+async function createLease(directory: string, fs: LockFileSystemPort): Promise<LeaseMarker> {
   const name = `owner-${randomUUID()}.json`;
-  const marker = join(directory, name);
+  const marker = join(directory, name) as LeaseMarker;
   await fs.mkdir(directory, { recursive: false });
   let published = false;
   try {
@@ -133,8 +135,12 @@ async function createLease(directory: string, fs: LockFileSystemPort): Promise<s
     if (entries.length === 1 && entries[0] === name) return marker;
     throw Object.assign(new Error("Lock changed during acquisition"), { code: "EEXIST" });
   } catch (error) {
-    if (published) await removeLease(directory, [marker], fs).catch(() => {});
-    else await releaseCrossProcessAccessLock(directory, fs);
+    // Exclusive create may have succeeded before writing the contents failed.
+    // EEXIST before publication belongs to another acquisition.
+    if (published || !isLockAlreadyExistsError(error)) {
+      await fs.rm(marker, { recursive: false, force: true }).catch(() => {});
+    }
+    await releaseCrossProcessAccessLock(directory, fs);
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
       throw Object.assign(new Error("Lock disappeared during acquisition"), { code: "EEXIST" });
     }
@@ -161,7 +167,7 @@ async function staleLease(
   // Multiple markers can remain if publishers crashed before checking exclusivity.
   for (const name of names.sort()) {
     const marker = join(directory, name);
-    if (name !== OWNER_RECORD_FILE && !/^owner-[a-f0-9-]{36}\.json$/.test(name)) return null;
+    if (name !== OWNER_RECORD_FILE && !MARKER_NAME.test(name)) return null;
     const lease = name === OWNER_RECORD_FILE ? info : await fs.stat(marker);
     if (!lease || Date.now() - lease.mtimeMs <= staleMs) return null;
     markers.push(marker);
@@ -252,7 +258,7 @@ export async function acquireCrossProcessAccessLock(
   timeoutMs: number,
   sleepMs: number,
   fileSystem: LockFileSystemPort,
-): Promise<(() => Promise<void>) & { readonly marker: string }> {
+): Promise<(() => Promise<void>) & { readonly marker: LeaseMarker }> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -295,7 +301,7 @@ export async function releaseCrossProcessAccessLock(
  * The returned handle allows callers to call `unref()` when needed.
  */
 export function startLockHeartbeat(
-  lockPath: string,
+  marker: LeaseMarker,
   fileSystem: LockFileSystemPort,
   stopSignal?: AbortSignal,
   // F3b (#620): the default is a silent no-op so callers that do not care about
@@ -308,10 +314,13 @@ export function startLockHeartbeat(
     /* F3b: silent no-op when no caller-supplied sink */
   },
 ): NodeJS.Timeout {
+  if (!MARKER_NAME.test(basename(marker))) {
+    throw new TypeError("Heartbeat requires the marker returned by lock acquisition");
+  }
   const intervalMs = CROSS_PROCESS_LOCK_STALE_MS / 2;
   const handle = setInterval(() => {
     const now = new Date();
-    fileSystem.utimes(lockPath, now, now).catch((error: unknown) => {
+    fileSystem.utimes(marker, now, now).catch((error: unknown) => {
       // ENOENT means this lease is gone — the lock has already been released, which is the
       // normal teardown race, not a failure. Any other error means the heartbeat could not
       // refresh the mtime; left unobserved, a persistent failure lets a concurrent acquirer
