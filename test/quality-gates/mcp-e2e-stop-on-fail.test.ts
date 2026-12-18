@@ -275,6 +275,31 @@ describe("mcp-e2e record() — extracted helper exercises the real driver", () =
     expect(rows[1]?.pass).toBe(false);
   });
 
+  it.each(["ENOENT", "ETIMEDOUT"])(
+    "keeps the snapshot error code %s on UNSAFE-STOP",
+    async (code) => {
+      processTable.mockReturnValueOnce({
+        status: null,
+        error: Object.assign(new Error("private-sentinel"), { code }),
+        stderr: "private-sentinel",
+      });
+      const { ctx, rows, suiteOwnPids, processObj, errors, logs } = makeCtx({
+        harness: { childPid: 9999, text: "ok" },
+        childAlive: true,
+      });
+
+      await expect(
+        record(ctx, { area: "operations", tool: "list_access_operations" }),
+      ).rejects.toThrow(/UNSAFE-STOP/);
+
+      expect(processObj.exitCode).toBe(1);
+      expect(suiteOwnPids.has(9999)).toBe(true);
+      expect(rows[1]).toMatchObject({ tool: "list_access_operations:zombie-check", pass: false });
+      expect([...errors, ...logs].join("\n")).not.toContain("private-sentinel");
+      expect(logs.join("\n")).toContain(`process-table-unavailable status=null error=${code}`);
+    },
+  );
+
   // #1899 (run 40286564767): the call's wrapper exited and Windows handed its PID to a later
   // process, so `kill(pid, 0)` kept answering for the whole sampling window. Only the process
   // table is faked here; the PID answers for real (it is this test process).

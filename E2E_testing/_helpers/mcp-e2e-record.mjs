@@ -565,7 +565,10 @@ function dumpZombieDiagnostics(tool, childPid, log) {
     { encoding: "utf8", windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 },
   );
   if (ps.status !== 0 || !ps.stdout) {
-    log(`ZOMBIE tool=${tool} childPid=${childPid} process-table-unavailable status=${ps.status}`);
+    const error = ps.error?.code ? ` error=${ps.error.code}` : "";
+    log(
+      `ZOMBIE tool=${tool} childPid=${childPid} process-table-unavailable status=${ps.status}${error}`,
+    );
     return;
   }
   const parsed = JSON.parse(ps.stdout);

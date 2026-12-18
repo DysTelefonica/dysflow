@@ -14,6 +14,7 @@ S5. The release rehearsal exposed an intermittent timeout and two unsafe-stop di
 - T2 S2–S3 inline: 452724e0, real tar and reference controls, independently verified. Risk: item 5 (packaging and CI).
 - T3 S4 delegated release map and local CI: passed locally, publication pending remote permission and integration. Risk: item 5 (delivery).
 - T4 S5 inline: cc04d3c1, deterministic runner fixtures and stop-on-failure reporting; 2 RED → 133 GREEN, independently verified. Risk: item 5 (release gate).
+- T5 S5 inline: restore diagnostic spawn codes; 2 RED → 13 GREEN, 431 quality-gate tests passed, independently verified. Risk: item 5 (release diagnostics).
 
 ## Log
 L1. pues tienes que averiguar de donde vienen los fallos sacar las release y también trabajarls
@@ -25,3 +26,5 @@ L6. A separate PowerShell snapshot escaped the fake identity probe. A synthetic 
 L7. T4 commit cc04d3c1 (62 lines, 145 cumulative before this log). Independent probes covered thrown, null and nonzero diagnostics; baseline failed the malformed snapshot control. Parent recheck: 8/8 selected. RDD disabled/unmanaged. Revert each fix separately if needed.
 L8. Final local run: pnpm lint, build and mcp:context-budget exited 0. Vitest --no-cache --reporter=verbose: 653/653 files, 6,881 passed, 0 failed, 1 skipped (real Access), 1 todo (#685), 583.85 s. Biome warnings remain. Local skill edits stayed byte-identical and outside the commits. Policy blocked cleanup of four temporary verification directories outside the repo. No remote query, version stamp, tag, publication or heavy release E2E performed.
 L9. Next: confirm target session and delivery strategy. Integrate with green required checks, prepare release notes from the verified published range, then use the canonical release PR and exact-SHA workflow. Do not tag this branch. Mirror pending.
+L10. 2026-12-18: "puedes actuvar el RDD global y para este proyecto y sigue por donde ibas" — global on, clone inherits. "granted" — review-7cf70dd2c4abd30e escalated R4-1 (unknown causality); R2-001 and R3-001 corroborated the lost spawn error code.
+L11. "Te autorizo" — restore ENOENT and ETIMEDOUT and submit a new candidate. Independent Node probes confirmed both codes, exit 1, failed row, retained PID and no raw stderr or exception text. Previous review was not an approval.
