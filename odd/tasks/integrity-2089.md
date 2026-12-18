@@ -16,10 +16,10 @@ S3. **A23 · R (test gap) — Report failed rollback truthfully.** [Orchestrator
 S4. Adversarial review of P0 (A01–A03, odd/tasks/p0-sync-2089.md): test the selection, failure and publication invariants with disposable data and report limitations. No product scope changes.
 
 ## Tasks
-- T1 S1 delegated: 2 RED → 47 GREEN, independently verified. Risk: items 3, 4 (port, concurrency).
-- T2 S2 delegated: missing EBUSY and copy mutation RED → 20 GREEN, independently verified. Risk: items 1, 3, 4 (publication).
-- T3 S3 delegated: 4 RED → 27 GREEN, independently verified. Risk: items 1, 3 (recovery contract).
-- T4 S4 independent review: isolated probes passed; two unrelated workspace gates still fail. Risk: items 1, 4 (integrity).
+- T1 S1 delegated: 36f2abce, 2 RED → 47 GREEN, independently verified. Risk: items 3, 4 (port, concurrency).
+- T2 S2 delegated: 10afa71f, missing EBUSY and copy mutation RED → 20 GREEN, independently verified. Risk: items 1, 3, 4 (publication).
+- T3 S3 delegated: afa5ac4d, 4 RED → 27 GREEN, independently verified. Risk: items 1, 3 (recovery contract).
+- T4 S4 independent review: isolated probes passed (36f2abce, 10afa71f, afa5ac4d); two unrelated workspace gates still fail. Risk: items 1, 4 (integrity).
 
 ## Log
 L1. haz lo que propones
@@ -29,3 +29,9 @@ L4. Ownership uses unique marker names and empty-only directory cleanup; existin
 L5. Independent verification 138/138 plus three additional probes (repeated release with a waiting contender, unexpected rollback identity, module error under continue). All three retained in the respective suites. The interrupted copy control failed at the reader hash as intended. No real Access or crash-durability claim.
 L6. Seam check: first 284 files still progressing at 719 s (supervisor limit), then 369 remaining plus the interrupted file. All 653 paths represented across runs, not one green run. Three failures: fixed the constructor visibility issue in the heartbeat fixture; unresolved local skill registries under ignored .atl/ and pre-existing procedure.md changes are outside this scope. Final 143/143 across nine files including that architecture gate; test typecheck passed. Host blocked cleanup of seam-91703f75659d and seamr-15edd38e4dae.
 L7. Keep T1 as a single unit despite 776 changed lines: lock protocol, adapter migration, deterministic in-memory and real filesystem tests must move together. Separate T2 and T3 commits. Revert each as a unit; drain old runner processes before changing lock protocols.
+L8. granted
+L9. sigue
+L10. 2
+L11. desactiva el revisor
+L12. T1 (807 changed lines including tracking): native review unavailable. Both start and the candidate-specific decline stopped before mutation on managed_assets_outdated. No upstream report. Global review mode disabled at user request and confirmed off. T2 (154 lines) and T3 (241 lines): disabled/unmanaged. Implementation commits total 1,202 changed lines.
+L13. Recheck before local commits: 143/143 tests in nine files and test TypeScript compilation passed. The two workspace-specific failures from L6 remain unresolved. No push, PR or real Access run. Mirror pending host session confirmation.
