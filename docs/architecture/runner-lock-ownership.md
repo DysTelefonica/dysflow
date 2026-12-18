@@ -38,6 +38,15 @@ junctions) when listing and cleaning them. These checks do not replace OS
 permissions on the lock root. Failed writes clean up a partial marker without
 removing another owner's marker on an exclusive-create collision.
 
+The Node adapter starts a short-lived Node process for each marker removal.
+It changes only that process's working directory, checks its device and file
+identity against the original directory, then unlinks a single relative name.
+This keeps a directory replacement from redirecting deletion to another tree.
+Windows [locks the current directory against renaming](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setcurrentdirectory);
+on POSIX the working directory remains attached to the original directory.
+If the helper cannot run or identity cannot be verified, cleanup fails closed.
+There is no fallback to deleting a child through the absolute lock path.
+
 The [ownership tests](../../test/core/runner/cross-process-lock.test.ts)
 delay heartbeat and cleanup across takeover. The [runner test](../../test/core/runner/access-runner-lock-heartbeat.test.ts)
 checks renewal past the initial deadline on a real temporary filesystem.
