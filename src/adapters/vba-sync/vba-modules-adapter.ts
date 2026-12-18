@@ -72,7 +72,7 @@ import {
 } from "./form-source-quality.js";
 import { collectImportLintFindings, type ImportLintFinding } from "./import-lint-gate.js";
 import { nodeTransactionalFileSystem } from "./node-transactional-file-system.js";
-import type { SyncBinaryInput } from "./sync-binary.js";
+import { type SyncBinaryInput, stagedImportIncomplete } from "./sync-binary.js";
 import { type DirectMapping, mapping, stringArray } from "./vba-sync-types.js";
 import { FileVerifyBaseStore } from "./verify-base-file-store.js";
 
@@ -601,7 +601,7 @@ export class VbaModulesAdapter {
                   createDysflowError("VBA_MANAGER_ABORTED", "Import cancelled."),
                 );
               wrote = true;
-              return owner.executeMappedTool(tool, p, mapping, {
+              return owner.executeMappedTool(tool, { ...p, accessPath: stagingPath }, mapping, {
                 trackedAccessPath: binaryPath,
                 stagedAccessPath: stagingPath,
                 signal,
@@ -851,7 +851,21 @@ export class VbaModulesAdapter {
   async execute(
     toolName: string,
     params: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<OperationResult<unknown>> {
+    // The staged adapter owns baseline updates for the individual names.
+    // Do not invalidate the original for a rolled-back directory request.
+    if (
+      isDirectoryImport(toolName, params) &&
+      params.transactional === true &&
+      params.apply === true &&
+      params.dryRun !== true &&
+      !this.staged
+    ) {
+      return this.withStagedImports(params, signal, (adapter) =>
+        adapter.executeWithImportLint(toolName, { ...params, transactional: false }),
+      );
+    }
     const result = await this.executeWithImportLint(toolName, params);
     if (
       toolName === "compile_binary" &&
@@ -1046,12 +1060,8 @@ export class VbaModulesAdapter {
     // chunked path NEVER crosses the runner boundary twice with
     // overlapping modules. Backward-compat: when `moduleNames` is
     // non-empty, the legacy single-call path is preserved exactly.
-    if (toolName === "import_modules") {
-      const moduleNames = stringArray(params.moduleNames);
-      const hasSourceDir = typeof params.sourceDir === "string" && params.sourceDir.length > 0;
-      if (moduleNames.length === 0 && hasSourceDir) {
-        return this.runBulkImportByDirectory(params);
-      }
+    if (isDirectoryImport(toolName, params)) {
+      return this.runBulkImportByDirectory(params);
     }
 
     // Issue #757 (C1) — `diff:true` is the legacy no-write alias for the
@@ -2383,9 +2393,10 @@ export class VbaModulesAdapter {
       return failureResult(createDysflowError("MAPPING_ERROR", "Missing import_modules mapping."));
     }
 
-    return runBulkImportByDirectory(
+    const bulk = await runBulkImportByDirectory(
       {
         sourceDir,
+        requireCompleteDiscovery: this.staged,
         recursive,
         filePattern: filePatternValue ?? null,
         includeTests,
@@ -2400,17 +2411,57 @@ export class VbaModulesAdapter {
           timeoutMs: target.data.timeoutMs,
         },
         mapping,
-        runImportModules: async (chunkParams) =>
-          this.orchestrator.executeMappedTool("import_modules", chunkParams, mapping),
+        runImportModules: async (chunkParams) => {
+          if (!this.staged)
+            return this.orchestrator.executeMappedTool("import_modules", chunkParams, mapping);
+          // Preserve canonical strict-context inputs. Only the execution port
+          // sees the staged path, and no chunk opens a second transaction.
+          const result = await this.execute("import_modules", {
+            ...params,
+            sourceDir: undefined,
+            moduleNames: chunkParams.moduleNames,
+            transactional: false,
+          });
+          if (result.ok && stagedImportIncomplete(result.data))
+            return failureResult(
+              createDysflowError(
+                "TRANSACTIONAL_VERIFY_FAILED",
+                "A staged import did not complete successfully.",
+              ),
+            );
+          return result;
+        },
       },
       this.fileSystem,
     );
+    if (!this.staged || !bulk.ok) return bulk;
+    const { summary, chunkFailures } = bulk.data;
+    if (chunkFailures.length || summary.errors || summary.imported !== summary.total) {
+      const first = chunkFailures[0]?.error;
+      return failureResult(
+        createDysflowError(
+          first?.code ?? "TRANSACTIONAL_VERIFY_FAILED",
+          "Bulk import not published. " + (first?.message ?? "Not every module was imported."),
+          { details: { chunkFailures, stagedSummary: summary } },
+        ),
+      );
+    }
+    return bulk;
   }
 
   // #732 — compile-failure rollback helpers REMOVED in v1.19.0
   // (feat-759-no-compile). compile + rollbackOnCompileFail leave the public
   // surface; the snapshot + rollback helpers above lived only to undo a
   // failed compile, so they are gone with it.
+}
+
+function isDirectoryImport(toolName: string, params: Record<string, unknown>) {
+  return (
+    toolName === "import_modules" &&
+    typeof params.sourceDir === "string" &&
+    params.sourceDir.length > 0 &&
+    stringArray(params.moduleNames).length === 0
+  );
 }
 
 function normalizeImportMode(importMode: string | undefined): string | undefined {

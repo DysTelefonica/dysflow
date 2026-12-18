@@ -115,6 +115,8 @@ function fixture(
             timedOut: false,
           };
         payload = { ok: true, modules: names.map((module) => ({ module, status: "ok" })) };
+        if (options.problem === "module-error" && observed.length === 2)
+          payload = { ok: true, modules: names.map((module) => ({ module, status: "error" })) };
         if (options.problem === "plan-only" && observed.length === 1)
           payload = { ok: true, mode: "plan", dryRun: true };
       } else throw new Error(request.action);
@@ -213,6 +215,120 @@ it.each(["verification", "concurrent", "cancel", "plan-only", "residual"] as con
     expect(result.ok).toBe(false);
   },
 );
+
+function bulkFixture(options: Parameters<typeof fixture>[0] = {}) {
+  const f = transactionFixture(options);
+  const params = {
+    sourceDir: f.directoryPath,
+    transactional: true,
+    apply: true,
+    chunkSize: 1,
+  };
+  return { ...f, params };
+}
+
+it.each([
+  [1, "abort"],
+  [2, "abort"],
+  [3, "abort"],
+  [2, "continue"],
+  [3, "continue"],
+] as const)(
+  "discards the entire sourceDir transaction on chunk %i (%s)",
+  async (failAt, onChunkError) => {
+    const f = bulkFixture({ failAt });
+    const before = readFileSync(f.accessPath);
+    const base = snapshotBase(f.accessPath);
+    const result = await f.adapter.execute("import_modules", { ...f.params, onChunkError });
+    expect(f.writes).toHaveLength(onChunkError === "abort" ? failAt : 3);
+    expect(readFileSync(f.accessPath)).toEqual(before);
+    expect(snapshotBase(f.accessPath)).toEqual(base);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { details: { chunkFailures: [{ chunkIndex: failAt - 1 }] } },
+    });
+    expect(existsSync(join(dirname(f.accessPath), ".dysflow-transactional"))).toBe(false);
+  },
+);
+
+it("publishes all sourceDir chunks together under strict context", async () => {
+  const f = bulkFixture();
+  const result = await f.adapter.execute("import_modules", {
+    ...f.params,
+    strictContext: true,
+    expectedAccessPath: f.accessPath,
+  });
+  expect(f.observed).toEqual([f.initial, f.initial, f.initial]);
+  expect(result).toMatchObject({
+    ok: true,
+    data: { summary: { imported: 3, errors: 0 } },
+    metadata: { transactional: { originalSha256: expect.any(String) } },
+  });
+  expect(f.readBinary()).toEqual({
+    Outside: f.initial.Outside,
+    Inside: f.code("Inside") + "Public Const Added = 1\n",
+    Nested: f.code("Nested") + "Public Const Added = 1\n",
+    Test_Demo: f.code("Test_Demo"),
+  });
+  expect(existsSync(join(dirname(f.accessPath), ".dysflow-transactional"))).toBe(false);
+});
+
+it.each(["plan-only", "module-error", "cancel", "concurrent"])(
+  "refuses publication of a sourceDir import after %s",
+  async (problem) => {
+    const controller = new AbortController();
+    const f = bulkFixture({ problem, controller });
+    const result = await f.adapter.execute("import_modules", f.params, {
+      signal: controller.signal,
+    });
+    expect(f.readBinary()).toEqual(problem === "concurrent" ? { external: "change" } : f.initial);
+    expect(result.ok).toBe(false);
+  },
+);
+
+it("fails closed on unreadable transactional discovery", async () => {
+  const f = bulkFixture();
+  const result = await f.adapter.execute("import_modules", {
+    ...f.params,
+    sourceDir: join(f.directoryPath, "Inside.bas"),
+  });
+  expect(result).toMatchObject({ ok: false, error: { code: "BULK_IMPORT_SOURCE_MISSING" } });
+  expect(f.writes).toEqual([]);
+  expect(f.readBinary()).toEqual(f.initial);
+});
+
+it("never falls back to direct imports when sourceDir staging fails", async () => {
+  const f = bulkFixture();
+  f.put(join(dirname(f.accessPath), ".dysflow-transactional"), "not a directory");
+  const result = await f.adapter.execute("import_modules", f.params);
+  expect(f.writes).toEqual([]);
+  expect(f.readBinary()).toEqual(f.initial);
+  expect(result.ok).toBe(false);
+});
+
+it("does not publish a preview or an empty sourceDir import", async () => {
+  const f = bulkFixture();
+  const inode = statSync(f.accessPath).ino;
+  for (const flags of [{ apply: false }, { filePattern: "*.missing" }]) {
+    const result = await f.adapter.execute("import_modules", { ...f.params, ...flags });
+    expect(result.ok).toBe(true);
+    expect(statSync(f.accessPath).ino).toBe(inode);
+    expect(f.writes).toEqual([]);
+    expect(f.readBinary()).toEqual(f.initial);
+  }
+});
+
+it("preserves partial progress reporting for nontransactional sourceDir imports", async () => {
+  const f = bulkFixture({ failAt: 2 });
+  const result = await f.adapter.execute("import_modules", {
+    ...f.params,
+    transactional: false,
+    onChunkError: "abort",
+  });
+  expect(result).toMatchObject({ ok: true, data: { summary: { imported: 1, errors: 1 } } });
+  expect(f.writes).toHaveLength(2);
+  expect(f.readBinary()).not.toEqual(f.initial);
+});
 
 it("rejects a mixed transactional plan before either side is modified", async () => {
   const f = transactionFixture();
