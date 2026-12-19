@@ -36,6 +36,7 @@ const probeSource = [
   "Option Explicit",
   "",
   "Public Function ProbeFn() As String",
+  '    MsgBox "acción"',
   '    ProbeFn = "OK"',
   "End Function",
   "",
@@ -99,15 +100,30 @@ describe("#2026 — preflight reads module source in the encoding it was written
       "UTF-8 with BOM",
       () => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(probeSource, "utf8")]),
     ],
-    [
-      "Windows-1252 with an accented comment",
-      () => Buffer.from(`${probeSource}' acci\u00f3n\r\n`, "latin1"),
-    ],
+    ["UTF-8 without BOM", () => Buffer.from(probeSource, "utf8")],
+    ["Windows-1252", () => Buffer.from(probeSource, "latin1")],
   ])("apply:true runs a module saved as %s", async (_label, make) => {
     await write(make());
+    const resolver = createNodeVbaSourceResolver(root);
+    expect(await resolver.resolveModuleSource("zzTmpProbe")).toBe(probeSource);
+    expect(await resolver.resolveAllModuleSources()).toEqual({ zzTmpProbe: probeSource });
     const result = await service.execute({ moduleName: "", procedureName: "zzTmpProbe.ProbeFn" });
     expect(result.ok).toBe(true);
     expect(runner.callCount).toBe(1);
+  });
+
+  it("falls back to Windows-1252 for an invalid UTF-8 continuation", async () => {
+    const [before, after] = probeSource.split("acción");
+    await write(
+      Buffer.concat([
+        Buffer.from(before ?? ""),
+        Buffer.from([0xc3, 0x28]),
+        Buffer.from(after ?? ""),
+      ]),
+    );
+    expect(await createNodeVbaSourceResolver(root).resolveModuleSource("zzTmpProbe")).toBe(
+      probeSource.replace("acción", "Ã("),
+    );
   });
 
   it("a module that really lacks the procedure is still PROCEDURE_NOT_FOUND", async () => {
