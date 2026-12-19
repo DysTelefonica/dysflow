@@ -171,7 +171,7 @@ describe("test_vba marker sharing violations (#2028)", () => {
     { code: "EACCES", failures: Number.POSITIVE_INFINITY, logsFailure: true },
   ])("completes and logs the marker read only for unrecovered $code", async (scenario) => {
     const registry = new InMemoryAccessOperationRegistry();
-    const diagnostics = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    const diagnostics = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const executor: VbaManagerExecutor = async (request) => {
       await writeMarker(request, RUN.length);
       markerReadFailure.path = request.operationFile ?? "";
@@ -191,9 +191,7 @@ describe("test_vba marker sharing violations (#2028)", () => {
         },
       );
       expect(result.ok).toBe(true);
-      const failure = expect.stringContaining(
-        `operation-marker-read] ${scenario.code}: marker unavailable`,
-      );
+      const failure = expect.stringContaining(`operation-marker-read] ${scenario.code}`);
       if (scenario.logsFailure) {
         expect(diagnostics).toHaveBeenCalledWith(failure);
       } else {
