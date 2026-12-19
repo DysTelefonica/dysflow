@@ -809,6 +809,15 @@ When `diff: true`, each per-module entry in both `actionableDifferent[]` and `no
 - The unique-line counts.
 
 Pass `strict: true` to disable classification and fall back to byte/text-exact comparison.
+Blank lines, line endings and trailing spaces count in strict mode.
+
+In semantic mode, a procedure name or enum spelling never proves an optional default.
+`src/core/services/vba-semantic-classifier.ts` recognizes only direct calls to a local
+private Long function with one optional ByVal Long argument and the same decimal
+literal as its default, in simple parameterless standard-module Subs containing
+only assignments or Debug.Print calls. Receiver methods and project-specific enum
+defaults remain actionable without binding evidence. Quoted messages are data.
+Older canonical hashes are ignored until the next agreement (verify-base-canon/v5).
 
 ### 2. SQL Maintenance
 * **`query_sql`**: Legacy read-only SQL compatibility wrapper. New consumers use `query_execute({ mode: "read" })`; it remains callable throughout the v2.x line and cannot be removed without a documented deprecation window and migration release note.
