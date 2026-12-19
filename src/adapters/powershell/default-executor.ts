@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { isAbsolute, win32 } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type {
   AccessProcessOwnership,
   PowerShellExecutionResult,
@@ -155,6 +156,13 @@ function buildChildEnv(override?: Record<string, string | undefined>) {
 export function spawnPowerShellProcess(
   options: PowerShellProcessOptions,
 ): Promise<PowerShellProcessResult> {
+  return runProcess(options, "raw");
+}
+
+function runProcess(
+  options: PowerShellProcessOptions,
+  stderrMode: "raw" | "callback-only",
+): Promise<PowerShellProcessResult> {
   const startedAt = Date.now();
   if (options.signal?.aborted) {
     return Promise.resolve({
@@ -188,15 +196,31 @@ export function spawnPowerShellProcess(
     });
     let stdout = "";
     let stderr = "";
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
+    const appendOut = (text: string) => {
+      if (!text) return;
+      stdout += text;
+      options.onStdout?.(text);
+    };
+    const appendErr = (text: string) => {
+      if (!text) return;
+      if (stderrMode === "raw") stderr += text;
+      options.onStderr?.(text);
+    };
     let terminationCause: "timeout" | "abort" | undefined;
     let settled = false;
-    const finish = (exitCode: number | null): void => {
+    const finish = (exitCode: number | null, spawnError?: string): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abortChild);
+      appendOut(outDecoder.end());
+      appendErr(errDecoder.end());
+      if (spawnError !== undefined) stderr += spawnError;
       resolve({
         exitCode,
+        ...(spawnError === undefined ? {} : { spawnError }),
         stdout,
         stderr,
         durationMs: Date.now() - startedAt,
@@ -224,39 +248,20 @@ export function spawnPowerShellProcess(
       options.signal?.addEventListener("abort", abortChild, { once: true });
     }
     child.stdout.on("data", (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
-      stdout += text;
-      options.onStdout?.(text);
+      if (!settled) appendOut(outDecoder.write(chunk));
     });
     child.stderr.on("data", (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
-      stderr += text;
-      options.onStderr?.(text);
+      if (!settled) appendErr(errDecoder.write(chunk));
     });
     child.on("error", (error: Error) => {
-      stderr += error.message;
       // #781 P2 — distinguish "could not spawn" (e.g. ENOENT, EACCES) from a
       // timeout-kill. Both currently resolve with `{ exitCode: null, timedOut:
       // false }`, which is indistinguishable to callers. Set `spawnError` so
       // consumers can branch on it and surface a specific diagnostic code
       // (e.g. POWERSHELL_SPAWN_FAILED) instead of a generic exit-code failure.
-      const spawnError = error.message;
-      if (settled || terminationCause !== undefined) return;
-      settled = true;
-      clearTimeout(timer);
-      options.signal?.removeEventListener("abort", abortChild);
-      resolve({
-        exitCode: null,
-        stdout,
-        stderr,
-        durationMs: Date.now() - startedAt,
-        timedOut: false,
-        aborted: false,
-        powershellWorkerPid: child.pid,
-        spawnError,
-      });
+      if (terminationCause === undefined) finish(null, error.message);
     });
-    child.on("close", finish);
+    child.on("close", (code) => finish(code));
   });
 }
 
@@ -323,22 +328,28 @@ export function createDefaultPowerShellExecutor(): PowerShellExecutor {
       if (line.length > 0) stderr += line;
     };
 
-    return spawnPowerShellProcess({
-      command,
-      args,
-      timeoutMs: options.timeoutMs,
-      env: options.env,
-      signal: options.signal,
-      onStderr: (text) => {
-        pending += text;
-        let newlineIndex = pending.indexOf("\n");
-        while (newlineIndex !== -1) {
-          processLine(pending.slice(0, newlineIndex));
-          pending = pending.slice(newlineIndex + 1);
-          newlineIndex = pending.indexOf("\n");
-        }
+    return runProcess(
+      {
+        command,
+        args,
+        timeoutMs: options.timeoutMs,
+        env: options.env,
+        signal: options.signal,
+        onStderr: (text) => {
+          // Only scan new bytes: pending can be a large unterminated diagnostic.
+          let start = 0;
+          let newlineIndex = text.indexOf("\n");
+          while (newlineIndex !== -1) {
+            processLine(pending + text.slice(start, newlineIndex));
+            pending = "";
+            start = newlineIndex + 1;
+            newlineIndex = text.indexOf("\n", start);
+          }
+          pending += text.slice(start);
+        },
       },
-    }).then(async (result) => {
+      "callback-only",
+    ).then(async (result) => {
       // Flush a trailing marker/line that never received its newline before the stream ended.
       if (pending.length > 0) {
         processLine(pending);
