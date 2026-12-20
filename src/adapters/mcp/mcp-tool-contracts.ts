@@ -157,7 +157,7 @@ const modernContracts: Record<ModernDysflowMcpToolName, McpToolContract> = {
     access: "conditional-write",
     writeGate: "conditional",
     summary:
-      "Conditional-write MCP contract; orphan cleanup is read-only when listing and write-gated when confirmPid can kill a process.",
+      "Conditional-write MCP contract; orphan cleanup is read-only when listing and requires confirmation to retire a verified orphan by pid.",
   },
   // Round-3 Item 1 — `resolve_project` re-resolves
   // `.dysflow/project.json` from disk so a consumer can ask "what would

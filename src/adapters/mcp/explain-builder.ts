@@ -16,6 +16,7 @@
  */
 
 import type { DysflowError, OperationResult } from "../../core/contracts/index.js";
+import { remediationForWriteLockedByRunningOp } from "../../core/contracts/remediation.js";
 
 /**
  * A single step in the explain-mode `decisionTree`. Step numbers are
@@ -221,16 +222,14 @@ function explainWriteLockedByRunningOp(input: ExplainInput): ExplainObject {
         check: "Is the running operation genuinely alive, or is it an orphaned marker?",
         result: "LIKELY",
         evidence:
-          "Orphaned markers from crashed ops look alive but the owning MSACCESS.EXE is gone. This is the most common cause.",
+          "A running registry entry or marker blocks the write. An abandoned entry alone does not.",
       },
       {
         step: 3,
-        check: "Force-clean the orphaned operation, then retry the write.",
+        check: "Check ownership and wait for live operations to finish before retrying.",
         result: "LIKELY",
-        evidence: "After the cleanup, `findRunningOperations` returns an empty list.",
-        remediation:
-          input.remediation ??
-          "Call `access_force_cleanup_orphaned({})` to list candidates, verify their headless + accessPath ownership, then `access_force_cleanup_orphaned({ confirmPid: <pid> })` for the confirmed orphan and retry.",
+        evidence: "The next write checks the current registry and markers.",
+        remediation: input.remediation ?? remediationForWriteLockedByRunningOp([opIds]).description,
       },
     ],
   };

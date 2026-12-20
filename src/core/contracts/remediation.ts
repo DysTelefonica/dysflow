@@ -178,17 +178,14 @@ export function remediationForOutsideProjectRoot(projectRoot: string): Remediati
 }
 
 /**
- * Build the structured remediation for `WRITE_LOCKED_BY_RUNNING_OP`. The
- * command inspects first (read-only list) before any destructive kill —
- * safeToAutoExecute=false because the second call mutates running processes.
+ * A write lock alone is not evidence that a process should be terminated.
  */
 export function remediationForWriteLockedByRunningOp(blockingOps: readonly string[]): Remediation {
   const opsList = blockingOps.join(", ");
   return {
-    description: `Running Access operations block this write: ${opsList}. Call \`access_force_cleanup_orphaned({})\` to list candidates, verify process ownership, then call \`access_force_cleanup_orphaned({ confirmPid: <pid> })\` for the confirmed orphan and retry.`,
-    command: `dysflow.access_force_cleanup_orphaned({ projectId: '<id>' })`,
+    description: `Running Access operations block this write: ${opsList}. Call \`list_access_operations({})\` and wait for live owners to finish. If the operation is abandoned and Access has exited, retry the write. A remaining running marker or another owner can still block it.`,
+    command: "dysflow.list_access_operations({})",
     platform: "cross-platform",
-    // Killing processes is destructive — never auto-execute.
     safeToAutoExecute: false,
   };
 }
