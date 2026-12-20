@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { createDysflowError, failureResult } from "../../core/contracts/index.js";
+import {
+  createDysflowError,
+  failureResult,
+  TEST_RUN_ALREADY_ACTIVE,
+} from "../../core/contracts/index.js";
 import { buildQueryExecuteRequest } from "../../core/mapping/access-query-request-mapper.js";
 import { resolveAccessOperationRegistry } from "../../core/operations/access-operation-registry.js";
 import type { AccessDiagnosticsRequest } from "../../core/runner/access-runner.js";
@@ -675,7 +679,34 @@ export function createDysflowMcpTools(options: CreateDysflowMcpToolsOptions): Dy
           // `src/adapters/mcp/dispatch-routes.ts` for the source-of-truth.
           ...(routeMutatesBinary !== undefined ? { mutatesBinary: routeMutatesBinary } : {}),
         });
-        if (!diagnostic.writeReady) return projectConfigNotWriteReady(tool.name, diagnostic);
+        if (!diagnostic.writeReady) {
+          const activeOperationId = diagnostic.blockingDetachedRunId;
+          if (
+            tool.name === "test_vba" &&
+            inputRecord.apply === true &&
+            inputRecord.detach === true &&
+            diagnostic.status === "write-locked-by-running-op" &&
+            activeOperationId &&
+            diagnostic.accessPath
+          ) {
+            return translateCoreResultToMcpContent(
+              failureResult(
+                createDysflowError(
+                  TEST_RUN_ALREADY_ACTIVE,
+                  "A detached test run still holds this database. Wait for Access to close, then retry.",
+                  {
+                    details: {
+                      activeOperationId,
+                      runKind: "detached",
+                      accessPath: diagnostic.accessPath,
+                    },
+                  },
+                ),
+              ),
+            );
+          }
+          return projectConfigNotWriteReady(tool.name, diagnostic);
+        }
         return tool.handler(input, context);
       },
     };

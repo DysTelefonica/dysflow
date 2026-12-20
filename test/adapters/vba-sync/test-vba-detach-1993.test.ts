@@ -7,9 +7,10 @@
  */
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { diagnoseProjectConfig } from "../../../src/adapters/config/project-config-diagnostic";
 import { spawnDetachedTestRunner } from "../../../src/adapters/test-runs/index";
 import { nodeTestRunFileSystem } from "../../../src/adapters/test-runs/node-test-run-file-system";
 import type { VbaManagerExecutor } from "../../../src/adapters/vba-sync/vba-sync-adapter";
@@ -24,6 +25,10 @@ import {
   RUNNER_PID,
   runnerStdout,
 } from "../../_helpers/detached-test-runs-1993";
+
+import { useHermeticTmpdir } from "../../_helpers/hermetic-tmpdir";
+
+useHermeticTmpdir();
 
 const APPLY = { proceduresJson: PROCEDURES_JSON, apply: true };
 const DETACH = { ...APPLY, detach: true };
@@ -129,9 +134,93 @@ describe("test_vba detach:true (#1993 D1)", () => {
     const second = await callTool(tools, "test_vba", DETACH);
 
     expect(second.isError).toBe(true);
-    expect(second.structuredContent?.error?.code).toBe("TEST_RUN_ALREADY_ACTIVE");
+    expect(second.structuredContent?.error).toMatchObject({
+      code: "TEST_RUN_ALREADY_ACTIVE",
+      retryable: true,
+    });
     expect(second.structuredContent?.error?.details?.activeOperationId).toBe(activeOperationId);
     expect(harness.spawns).toHaveLength(1);
+  });
+
+  it("reports the detached owner until Access teardown ends (#2099)", async () => {
+    const { root, accessPath } = harness;
+    const runtime = join(root, ".dysflow", "runtime");
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(runtime, "markers"), { recursive: true });
+    writeFileSync(accessPath, "");
+    writeFileSync(
+      join(root, ".dysflow", "project.json"),
+      JSON.stringify({ id: "probe", frontendFile: "front.accdb", destinationRoot: "src" }),
+    );
+    const tools = harness.tools(
+      harness.adapter(neverEnding),
+      undefined,
+      undefined,
+      undefined,
+      (input) => diagnoseProjectConfig(root, input as Record<string, unknown>),
+    );
+    const first = await callTool(tools, "test_vba", DETACH);
+    expect(first.isError).toBe(false);
+    const activeOperationId = String(first.structuredContent?.operationId);
+    const registry = new InMemoryAccessOperationRegistry();
+    const held = heldExecutor();
+    const inner = harness.tools(
+      harness.adapter(held.executor, {
+        useProjectConfig: true,
+        env: harness.spawns[0]?.env ?? {},
+        operationRegistry: registry,
+      }),
+    );
+    const execution = callTool(inner, "test_vba", { ...APPLY, cwd: root });
+    await Promise.race([held.running, execution]);
+    try {
+      const [record] = await registry.listRecent();
+      if (!record) throw new Error("Missing inner operation");
+      const closing = {
+        ...record,
+        status: "running",
+        metadata: { ...record.metadata, testProgress: { phase: "completed" } },
+      };
+      const save = (records: unknown[]) =>
+        writeFileSync(join(runtime, "operations.json"), JSON.stringify({ records }));
+      save([closing]);
+      const marker = join(runtime, "markers", record.operationId + ".json");
+      writeFileSync(
+        marker,
+        JSON.stringify({
+          marker: { operationId: record.operationId, status: "running", accessPath },
+        }),
+      );
+      await harness.store().writeResult(activeOperationId, { ok: true });
+      await harness
+        .store()
+        .updateState(activeOperationId, (state) => ({ ...state, status: "passed" }));
+      expect(await harness.store().getActiveDetachedRun(accessPath)).toBeUndefined();
+      const blocked = await callTool(tools, "test_vba", DETACH);
+      expect(blocked.structuredContent?.error).toMatchObject({
+        code: "TEST_RUN_ALREADY_ACTIVE",
+        retryable: true,
+        details: { runKind: "detached", activeOperationId },
+      });
+      save([
+        closing,
+        { ...closing, operationId: "other", metadata: { toolName: "import_modules" } },
+      ]);
+      expect((await callTool(tools, "test_vba", DETACH)).structuredContent?.error?.code).toBe(
+        "WRITE_LOCKED_BY_RUNNING_OP",
+      );
+      expect(harness.spawns).toHaveLength(1);
+      save([]);
+      unlinkSync(marker);
+    } finally {
+      held.release();
+      await execution;
+    }
+    await harness.store().releaseLock(accessPath, activeOperationId);
+    const retry = await callTool(tools, "test_vba", DETACH);
+    expect(retry.structuredContent?.error).toBeUndefined();
+    expect(retry.isError).toBe(false);
+    expect(harness.spawns).toHaveLength(2);
   });
 
   it("stays a plan without apply:true and says it would detach", async () => {
