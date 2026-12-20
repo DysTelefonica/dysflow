@@ -122,6 +122,11 @@ export class WorktreeContextCache {
     sourceHint: WorktreeContextSource,
   ): Promise<ProjectConfigDiagnostic> {
     const cached = await this.getContext(cwdInput, sourceHint);
+    // Detached owners enter and leave teardown without changing project.json.
+    if (request.operation === "test_vba" && request.apply === true && request.detach === true) {
+      this.#misses += 1;
+      return await this.#resolveDiagnostic(cached.context.cwd, request);
+    }
     if (requiresFreshDestinationDiagnostic(request)) {
       // Destination existence is mutable filesystem state, not config state:
       // the config watcher cannot invalidate a cached readiness result when

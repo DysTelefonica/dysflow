@@ -4,6 +4,7 @@ import type {
   OperationResult,
   VbaSyncPort,
 } from "../../core/contracts/index.js";
+import { TEST_RUN_ALREADY_ACTIVE } from "../../core/contracts/index.js";
 import type { AgentRemediation, DiagnosticRemediation } from "../../core/contracts/remediation.js";
 import type { AccessCleanupResult } from "../../core/operations/access-operation-cleanup.js";
 import type {
@@ -67,6 +68,7 @@ export type McpTextContent = {
  * bump the literal — keep `v1` until the envelope shape itself changes.
  */
 export type McpToolError = {
+  retryable?: boolean;
   code: string;
   message: string;
   /** Unknown tools/call name retained for safe aggregation by future telemetry. */
@@ -479,6 +481,7 @@ export function translateCoreResultToMcpContent<TData>(
       ...(result.operation ? { operation: { operationId: result.operation.operationId } } : {}),
       error: {
         code: errorCode,
+        ...(errorCode === TEST_RUN_ALREADY_ACTIVE ? { retryable: result.error.retryable } : {}),
         // Round-12 (#972) — uniform envelope aliases.
         errorCode,
         message: sanitizedMessage,

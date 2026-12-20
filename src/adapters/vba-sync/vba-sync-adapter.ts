@@ -48,6 +48,10 @@ import {
   invalidateVerifyBase,
   type VerifyBaseStorePort,
 } from "../../core/services/vba-verify-base.js";
+import {
+  isValidTestRunOperationId,
+  TEST_RUN_OPERATION_ID_ENV,
+} from "../../core/test-runs/test-run-model.js";
 import { isRecord, sanitizeSecrets, stringValue, truthy } from "../../core/utils/index.js";
 import { logSwallowedIoError } from "../../core/utils/log-swallowed-io-error.js";
 import { findPackageRootNear } from "../../core/utils/package-info.js";
@@ -1290,6 +1294,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
       "markers",
       `${operationId}.json`,
     );
+    // The launcher exposes a different ID than this inner Access operation.
+    const detachedRunId = toolName === "test_vba" ? this.env[TEST_RUN_OPERATION_ID_ENV] : undefined;
     const record = await this.operationRegistry.create({
       operationId,
       action: "vba",
@@ -1301,6 +1307,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       status: "starting",
       metadata: {
         toolName,
+        ...(detachedRunId && isValidTestRunOperationId(detachedRunId) ? { detachedRunId } : {}),
         managerAction,
         moduleNames: [...request.moduleNames],
         ...(stagingAccessPath === undefined ? {} : { stagingAccessPath }),
