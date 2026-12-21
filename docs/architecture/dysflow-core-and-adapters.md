@@ -66,6 +66,24 @@ A per-call override (rarely needed):
 { "projectId": "my-project", "testsPath": "tests/tests.vba.json", "timeoutMs": 300000 }
 ```
 
+## Sync and import ownership
+
+Paths in this #2089 map refer to [VBA adapters](../../src/adapters/vba-sync/) or [core services](../../src/core/services/).
+
+| Rule | Before | Current owner |
+| --- | --- | --- |
+| Select sync inputs | Directory and named requests could reach different comparisons. | `sync-directory-selection.ts` bounds directory identities. `sync-binary.ts` scopes both comparisons to the selected or explicit names. |
+| Select bulk imports | Preview read explicit names while execution walked disk. | `prepareBulkImport` in `import-modules-bulk.ts` discovers once per request. The adapter passes the same selection to validation and execution. Named imports skip discovery. |
+| Plan and batch | Sync and bulk split ordered names separately. | `buildSyncBinaryPlan` owns directions and conflicts. `vba-import-plan.ts` builds import previews. Both execution paths use `chunkArray` in `import-modules-bulk.ts`, after their own size defaults and validation. |
+| Decide whether to stage | Each adapter checked apply and dry-run flags. | `needsImportStage` in `sync-import-policy.ts` governs sync and directory imports. The modules adapter prevents nested stages. |
+| Decide whether to publish | Chunk failure conversion was repeated; final sync refusal lived in the transport. | `sync-import-policy.ts` interprets staged results. A failed chunk or unresolved post-sync comparison prevents publication even when processing continues. |
+| Execute and publish | A batch could own its own write. | `withStagedImports` in `vba-modules-adapter.ts` owns the outer snapshot and deferred baseline updates. `transactional-write.ts` coordinates replacement through filesystem ports. A standalone named write keeps its single-operation transaction. |
+| Route exports | Staging could select a different output directory. | `vba-modules-adapter.ts` preserves the validated export destination when the binary path changes. |
+
+The [scope and publication fixtures](../../test/adapters/vba-sync/sync-binary-scope-2089.test.ts) exercise persisted effects.
+
+The [bulk adapter fixtures](../../test/adapters/vba-sync/vba-modules-adapter-import-bulk.test.ts) compare plans with dispatched names.
+
 ## VBA import orchestration
 
 VBA import policy follows the same inward dependency direction as the protocol adapters:

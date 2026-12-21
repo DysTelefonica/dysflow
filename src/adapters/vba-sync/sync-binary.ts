@@ -37,7 +37,11 @@
 
 import type { DysflowError, OperationResult } from "../../core/contracts/index.js";
 import { createDysflowError } from "../../core/contracts/index.js";
+import { chunkArray } from "../../core/services/import-modules-bulk.js";
+import { stagedImportFailure, willApplySync } from "../../core/services/sync-import-policy.js";
 import { BASE_RESOLVED_DETAIL } from "../../core/services/vba-verify-base.js";
+
+export { stagedImportIncomplete } from "../../core/services/sync-import-policy.js";
 
 // ─── Public types ───────────────────────────────────────────────────────────
 
@@ -265,16 +269,6 @@ function effectiveBatchSize(input: SyncBinaryInput): number {
   if (raw < 1) return 1;
   if (raw > 200) return 200;
   return Math.floor(raw);
-}
-
-/** Slice an array into chunks of `size` (last chunk may be shorter). */
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  if (items.length === 0) return [];
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
-  }
-  return out;
 }
 
 /** Resolve the effective direction (defaults to 'both'). */
@@ -529,7 +523,7 @@ export async function runSyncBinary(args: {
   // Derive mutation and the reported mode from one decision. `apply:true`
   // is the only commit signal, while an explicit `dryRun:true` remains a
   // defensive veto. Omitted or false `apply` therefore stays fail-closed.
-  const willExecute = input.apply === true && input.dryRun !== true;
+  const willExecute = willApplySync(input);
   const isDryRun = !willExecute;
 
   const forward: Record<string, unknown> = { ...(input.forward ?? {}) };
@@ -608,8 +602,8 @@ export async function runSyncBinary(args: {
     let lastImport: OperationResult<unknown> | null = null;
     let lastExport: OperationResult<unknown> | null = null;
     let chunksExecuted = 0;
-    const importChunks = chunk(plan.toImport, batchSize);
-    const exportChunks = chunk(plan.toExport, batchSize);
+    const importChunks = chunkArray(plan.toImport, batchSize);
+    const exportChunks = chunkArray(plan.toExport, batchSize);
 
     // For direction:'src-to-binary' we skip exportChunks; for
     // 'binary-to-src' we skip importChunks; for 'both' we run both.
@@ -641,17 +635,9 @@ export async function runSyncBinary(args: {
         const result = await adapter.runImportModules(params);
         lastImport = result;
         if (forward.transactional === true) {
-          if (!result.ok) failedImport ??= result.error;
-          else if (result.data && typeof result.data === "object") {
-            if (stagedImportIncomplete(result.data)) {
-              failedImport ??= createDysflowError(
-                "TRANSACTIONAL_VERIFY_FAILED",
-                "A staged import did not complete successfully.",
-              );
-              if (onChunkError === "abort")
-                return { ok: false, dryRun: false, error: failedImport };
-            }
-          }
+          failedImport ??= stagedImportFailure(result);
+          if (failedImport && onChunkError === "abort")
+            return { ok: false, dryRun: false, error: failedImport };
         }
         if (!result.ok) {
           if (onChunkError === "abort") {
@@ -802,24 +788,4 @@ export async function runSyncBinary(args: {
     recommendation,
   };
   return successResult;
-}
-
-export function stagedImportIncomplete(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const { result } = value as Record<string, unknown>;
-  return [value, result].some(notExecuted);
-}
-
-function notExecuted(value: unknown) {
-  if (!value || typeof value !== "object") return false;
-  const data = value as Record<string, unknown>;
-  const modules = Array.isArray(value) ? value : data.modules;
-  return (
-    (Array.isArray(modules) &&
-      modules.some((entry) => entry?.status === "error" || entry?.ok === false)) ||
-    data.mode === "plan" ||
-    data.dryRun === true ||
-    data.willExecute === false ||
-    data.ok === false
-  );
 }
