@@ -27,6 +27,7 @@ import {
 } from "../../core/services/import-modules-bulk.js";
 import { runListVbaModules } from "../../core/services/list-vba-modules-service.js";
 import { resolveSyncSelection } from "../../core/services/sync-directory-selection.js";
+import { needsImportStage, stagedImportFailure } from "../../core/services/sync-import-policy.js";
 import {
   cleanupOrphanedTransactionalCopies,
   type TransactionalWriteInput,
@@ -75,7 +76,7 @@ import {
 } from "./form-source-quality.js";
 import { collectImportLintFindings, type ImportLintFinding } from "./import-lint-gate.js";
 import { nodeTransactionalFileSystem } from "./node-transactional-file-system.js";
-import { type SyncBinaryInput, stagedImportIncomplete } from "./sync-binary.js";
+import type { SyncBinaryInput } from "./sync-binary.js";
 import { type DirectMapping, mapping, stringArray } from "./vba-sync-types.js";
 import { FileVerifyBaseStore } from "./verify-base-file-store.js";
 
@@ -872,13 +873,7 @@ export class VbaModulesAdapter {
   ): Promise<OperationResult<unknown>> {
     // The staged adapter owns baseline updates for the individual names.
     // Do not invalidate the original for a rolled-back directory request.
-    if (
-      isDirectoryImport(toolName, params) &&
-      params.transactional === true &&
-      params.apply === true &&
-      params.dryRun !== true &&
-      !this.staged
-    ) {
+    if (isDirectoryImport(toolName, params) && needsImportStage(params) && !this.staged) {
       return this.withStagedImports(params, signal, (adapter) =>
         adapter.runBulkImportByDirectory({ ...params, transactional: false }),
       );
@@ -2433,14 +2428,9 @@ export class VbaModulesAdapter {
             moduleNames: chunkParams.moduleNames,
             transactional: false,
           });
-          if (result.ok && stagedImportIncomplete(result.data))
-            return failureResult(
-              createDysflowError(
-                "TRANSACTIONAL_VERIFY_FAILED",
-                "A staged import did not complete successfully.",
-              ),
-            );
-          return result;
+          if (!result.ok) return result;
+          const failure = stagedImportFailure(result);
+          return failure ? failureResult(failure) : result;
         },
       },
       this.fileSystem,

@@ -33,6 +33,7 @@ import {
   reapRunOwnedAccess,
 } from "../../core/operations/run-owned-access-reap.js";
 import { extractResultPayload, RESULT_MARKER } from "../../core/runner/ps-result-channel.js";
+import { needsImportStage, stagedSyncFailure } from "../../core/services/sync-import-policy.js";
 import {
   parseTestVbaProgress,
   pendingTestVbaNotifications,
@@ -671,7 +672,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     params: Record<string, unknown>,
     options?: VbaSyncExecutionOptions,
   ): Promise<OperationResult<unknown>> {
-    if (params.transactional === true && params.apply === true && params.dryRun !== true) {
+    if (needsImportStage(params)) {
       return this.modulesAdapter.withStagedImports(params, options?.signal, (modules) =>
         this.runSyncWorkflow(params, modules),
       );
@@ -722,15 +723,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
     if ("error" in result) {
       return failureResult(result.error, { durationMs });
     }
-    if (params.transactional === true && result.execution && !result.ok) {
-      return failureResult(
-        createDysflowError(
-          "TRANSACTIONAL_VERIFY_FAILED",
-          "Staged sync has unresolved differences; no binary changes were published.",
-        ),
-        { durationMs },
-      );
-    }
+    const failure = stagedSyncFailure(params.transactional, result);
+    if (failure) return failureResult(failure, { durationMs });
     // Issue #1169 — stamp the success envelope with the EFFECTIVE
     // destinationRoot + provenance tag. The orchestrator's own
     // `resolveExecutionTarget` already honors `params.destinationRoot`
