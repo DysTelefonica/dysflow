@@ -151,6 +151,115 @@ describe("test_vba per-test vs run-level timeout bounds and phase evidence (#204
     expect(captured[0]?.timeoutMs).toBe(90_000);
   });
 
+  it.each([
+    { run: 450, project: 3000, stall: undefined, code: "VBA_MANAGER_TIMEOUT" },
+    { run: 4000, project: 3000, stall: 150, code: "VBA_TEST_STALLED" },
+    { run: 4000, project: 200, stall: undefined, code: "VBA_TEST_STALLED" },
+    { run: 4000, project: 250, stall: undefined, code: "VBA_TEST_STALLED", recycled: true },
+  ])(
+    "cuts off a blocked test with $code (project $project ms) and reaps only its Access",
+    async ({ run, project, stall, code, recycled }) => {
+      await writeFile(
+        join(root, ".dysflow", "project.json"),
+        JSON.stringify({
+          id: "probe",
+          accessPath: "front.accdb",
+          destinationRoot: "src",
+          timeoutMs: project,
+          capabilities: { allowWrites: true },
+        }),
+      );
+      const startTime = "2026-12-17T13:59:11.274Z";
+      const killed: number[] = [];
+      const registry = new InMemoryAccessOperationRegistry();
+      let cancelled = false;
+      const adapter = new VbaSyncAdapter({
+        cwd: root,
+        env: {},
+        operationRegistry: registry,
+        markerPollIntervalMs: 10,
+        preflightCleanup: noopPreflightCleanup(),
+        runOwnedAccessProcesses: {
+          processInspector: {
+            getProcess: async (pid) => ({
+              pid,
+              name: "MSACCESS.EXE",
+              startTime: recycled ? "2026-12-17T14:00:00.000Z" : startTime,
+              commandLine: "",
+              mainWindowHandle: 0,
+            }),
+          },
+          processKiller: {
+            kill: async (pid) => {
+              killed.push(pid);
+            },
+          },
+        },
+        executor: async (request) => {
+          if (!request.operationFile) throw new Error("Missing operation marker path");
+          const markerPath = request.operationFile;
+          request.signal?.addEventListener("abort", () => {
+            cancelled = true;
+            // The worker can remove its marker as it exits.
+            if (code === "VBA_TEST_STALLED") void rm(markerPath, { force: true });
+          });
+          await mkdir(dirname(request.operationFile), { recursive: true });
+          await writeFile(
+            request.operationFile,
+            JSON.stringify({
+              operationId: request.operationId,
+              status: "running",
+              accessPid: 4321,
+              processStartTime: startTime,
+              progress: {
+                phase: "running_tests",
+                completed: 1,
+                total: 2,
+                currentTest: "Test_Blocked",
+                results: [{ procedure: "Test_First", ok: true }],
+              },
+            }),
+          );
+          return new Promise<never>(() => {});
+        },
+      });
+      let guard: NodeJS.Timeout | undefined;
+      try {
+        const result = await Promise.race([
+          adapter.execute("test_vba", {
+            cwd: root,
+            proceduresJson: JSON.stringify(["Test_First", "Test_Blocked"]),
+            apply: true,
+            timeoutMs: run,
+            ...(stall === undefined ? {} : { stallTimeoutMs: stall }),
+          }),
+          new Promise<undefined>((resolve) => {
+            guard = setTimeout(() => resolve(undefined), 2500);
+          }),
+        ]);
+        expect(result?.ok).toBe(false);
+        if (!result || result.ok) throw new Error("Expected a bounded failure");
+        expect(result.error.code).toBe(code);
+        expect(result.error.details).toMatchObject({
+          operationTimeoutMs: run,
+          reapedProcessPids: recycled ? [] : [4321],
+          testProgress: { completed: 1, currentTest: "Test_Blocked" },
+          ...(code === "VBA_TEST_STALLED"
+            ? { currentTest: "Test_Blocked", stallTimeoutMs: stall ?? project }
+            : {}),
+        });
+        const limit = Math.min(run, stall ?? project);
+        expect(result.durationMs).toBeGreaterThanOrEqual(limit - 10);
+        expect(result.durationMs).toBeLessThan(limit + 1800);
+        expect(cancelled).toBe(true);
+        expect(killed).toEqual(recycled ? [] : [4321]);
+        expect((await registry.listRecent())[0]?.status).toBe("timed_out");
+      } finally {
+        clearTimeout(guard);
+      }
+    },
+  );
+
   it("reports phase:'preparing_sandbox' with currentTest:null when a run times out during sandbox copy", async () => {
     const registry = new InMemoryAccessOperationRegistry();
     const adapter = new VbaSyncAdapter({

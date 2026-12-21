@@ -144,6 +144,7 @@ type TrackedVbaManagerOperation = {
 };
 
 type VbaManagerOperationMarker = {
+  operationId?: string;
   accessPid?: number;
   processStartTime?: string;
   /** Issue #1990 — raw per-test progress block written by Run-Tests. */
@@ -812,7 +813,10 @@ export class VbaSyncAdapter implements VbaSyncPort {
     const contextParams = executionOptions?.stagedAccessPath
       ? { ...params, accessPath: executionOptions.trackedAccessPath }
       : params;
-    const target = await this.resolveExecutionTarget(contextParams);
+    // A caller's run cap must not overwrite the project's per-test budget.
+    const target = await this.resolveExecutionTarget(
+      toolName === "test_vba" ? { ...contextParams, timeoutMs: undefined } : contextParams,
+    );
     if (!target.ok) return target;
     const strict = this.validateStrictContext(contextParams, target.data);
     if (!strict.ok) return strict;
@@ -825,7 +829,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       typeof params.stallTimeoutMs === "number" && params.stallTimeoutMs > 0
         ? params.stallTimeoutMs
         : undefined;
-    const perTestTimeoutMs = explicitStallTimeoutMs ?? explicitTimeoutMs ?? target.data.timeoutMs;
+    const perTestTimeoutMs = explicitStallTimeoutMs ?? target.data.timeoutMs;
     const plannedTestCount = Math.max(1, executionOptions?.testProcedureNames?.length ?? 1);
     const effectiveTimeoutMs =
       explicitTimeoutMs ??
@@ -939,9 +943,12 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // is re-read on an interval until the run ends.
     const progress = new TrackedOperationProgress(executionOptions);
     const stopWatching = this.watchOperationMarker(trackedOperation, progress);
-    let result: VbaManagerExecutionResult;
+    let result: VbaManagerExecutionResult & { stalledTest?: string };
     try {
-      result = await this.executor(trackedRequest);
+      result =
+        toolName === "test_vba"
+          ? await executeTestWithDeadline(this.executor, trackedRequest, progress, perTestTimeoutMs)
+          : await this.executor(trackedRequest);
       // Issue #1294 — Windows PowerShell 5.1 may terminate while its DLR
       // background compiler promotes a hot loop, surfacing CLR exit
       // 0xE0434352 plus OutOfMemoryException before DYSFLOW_RESULT is emitted.
@@ -1099,12 +1106,17 @@ export class VbaSyncAdapter implements VbaSyncPort {
       const lingeringLockFiles = deriveLingeringLockFiles(accessPath);
       return failureResult(
         createDysflowError(
-          "VBA_MANAGER_TIMEOUT",
-          `${toolName} timed out after ${result.durationMs}ms`,
+          result.stalledTest ? "VBA_TEST_STALLED" : "VBA_MANAGER_TIMEOUT",
+          result.stalledTest
+            ? "No test completed within the per-test deadline."
+            : `${toolName} timed out after ${result.durationMs}ms`,
           {
             retryable: true,
-            remediation: VBA_MANAGER_TIMEOUT_REMEDIATION,
+            ...(result.stalledTest ? {} : { remediation: VBA_MANAGER_TIMEOUT_REMEDIATION }),
             details: {
+              ...(result.stalledTest
+                ? { currentTest: result.stalledTest, stallTimeoutMs: perTestTimeoutMs }
+                : {}),
               phase: deriveTimeoutPhase(toolName),
               wasApply:
                 TIMEOUT_WRITE_TOOLS.has(toolName) &&
@@ -1331,7 +1343,18 @@ export class VbaSyncAdapter implements VbaSyncPort {
     progress?: TrackedOperationProgress,
   ): Promise<RunOwnedAccessReapResult | undefined> {
     if (operation === undefined || this.operationRegistry === undefined) return undefined;
-    const marker = await readVbaManagerOperationMarker(operation.operationFile);
+    let marker = await readVbaManagerOperationMarker(operation.operationFile);
+    // Cancellation may remove the final marker. Only fall back to a complete
+    // identity observed together for this operation. The reap still verifies
+    // the live process name and start time before any termination.
+    if (
+      update.status === "timed_out" &&
+      marker.accessPid === undefined &&
+      (marker.operationId === undefined || marker.operationId === operation.operationId) &&
+      progress?.observedOwner
+    ) {
+      marker = { ...marker, ...progress.observedOwner };
+    }
     // Issue #1990 — the last marker may hold tests the poll had not seen yet.
     progress?.observe(marker.progress);
     const reap = await this.reapRunOwnedAccess(marker);
@@ -1427,6 +1450,12 @@ export class VbaSyncAdapter implements VbaSyncPort {
     let lastWriteMs = Date.now();
     const poll = async (): Promise<void> => {
       const marker = await readVbaManagerOperationMarker(operation.operationFile);
+      if (operation.record.metadata.toolName === "test_vba" && marker.accessPid !== undefined) {
+        progress.observedOwner =
+          marker.operationId === operation.operationId && marker.processStartTime
+            ? { accessPid: marker.accessPid, processStartTime: marker.processStartTime }
+            : undefined;
+      }
       const progressChanged = progress.observe(marker.progress);
       const pidChanged = marker.accessPid !== undefined && marker.accessPid !== recordedPid;
       if (stopped) return;
@@ -2123,7 +2152,12 @@ function parseVbaManagerOperationMarker(raw: string): VbaManagerOperationMarker 
     if (!isRecord(parsed)) return {};
     const accessPid = typeof parsed.accessPid === "number" ? parsed.accessPid : undefined;
     const processStartTime = stringValue(parsed.processStartTime);
-    return { accessPid, processStartTime, progress: parsed.progress };
+    return {
+      operationId: stringValue(parsed.operationId),
+      accessPid,
+      processStartTime,
+      progress: parsed.progress,
+    };
   } catch (err) {
     logSwallowedIoError("vba-sync-adapter:operation-marker-parse", err);
     return {};
@@ -2136,6 +2170,8 @@ function parseVbaManagerOperationMarker(raw: string): VbaManagerOperationMarker 
  */
 class TrackedOperationProgress {
   latest: TestVbaProgress | undefined;
+  observedOwner: { accessPid: number; processStartTime: string } | undefined;
+  onTestChange: ((progress: TestVbaProgress) => void) | undefined;
   private notified = 0;
 
   constructor(private readonly options: MappedToolExecutionOptions | undefined) {}
@@ -2146,6 +2182,9 @@ class TrackedOperationProgress {
     if (next === undefined) return false;
     const previous = this.latest;
     this.latest = next;
+    if (previous?.phase !== next.phase || previous?.completed !== next.completed) {
+      this.onTestChange?.(next);
+    }
     const onProgress = this.options?.onProgress;
     for (const notification of pendingTestVbaNotifications(next, this.notified)) {
       try {
@@ -2162,6 +2201,64 @@ class TrackedOperationProgress {
       previous.results.length !== next.results.length ||
       previous.currentTest !== next.currentTest
     );
+  }
+}
+
+/** Bound a blocked test even if the worker never acknowledges cancellation. */
+async function executeTestWithDeadline(
+  executor: VbaManagerExecutor,
+  request: VbaManagerExecutionRequest,
+  progress: TrackedOperationProgress,
+  stallTimeoutMs: number,
+): Promise<VbaManagerExecutionResult & { stalledTest?: string }> {
+  const started = Date.now();
+  const controller = new AbortController();
+  const signal = request.signal
+    ? AbortSignal.any([request.signal, controller.signal])
+    : controller.signal;
+  let stallTimer: NodeJS.Timeout | undefined;
+  let runTimer: NodeJS.Timeout | undefined;
+  let grace: NodeJS.Timeout | undefined;
+  let termination: (VbaManagerExecutionResult & { stalledTest?: string }) | undefined;
+  const fallback = new Promise<VbaManagerExecutionResult>((resolve) => {
+    const expire = (stalledTest?: string) => {
+      if (termination) return;
+      const cancelled = request.signal?.aborted === true;
+      const failure = {
+        exitCode: null,
+        stdout: "",
+        stderr: "",
+        durationMs: Date.now() - started,
+        timedOut: !cancelled,
+        aborted: cancelled,
+        ...(!cancelled && stalledTest ? { stalledTest } : {}),
+      };
+      termination = failure;
+      // Give a cooperative worker a chance to close its pipes. Never let a
+      // blocked executor own the only route to operation finalization.
+      grace = setTimeout(() => resolve(failure), 750);
+      controller.abort();
+    };
+    progress.onTestChange = (next) => {
+      clearTimeout(stallTimer);
+      const name = next.currentTest;
+      if (next.phase === "running_tests" && name && !termination) {
+        stallTimer = setTimeout(() => expire(name), stallTimeoutMs);
+      }
+    };
+    runTimer = setTimeout(() => expire(), request.timeoutMs);
+  });
+  try {
+    const result = await Promise.race([executor({ ...request, signal }), fallback]);
+    return termination ?? result;
+  } catch (error) {
+    if (termination) return termination;
+    throw error;
+  } finally {
+    clearTimeout(runTimer);
+    clearTimeout(stallTimer);
+    clearTimeout(grace);
+    progress.onTestChange = undefined;
   }
 }
 
