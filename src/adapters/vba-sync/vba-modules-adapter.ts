@@ -21,7 +21,10 @@ import {
   postprocessFormTxt,
 } from "../../core/services/control-property-allow-list.js";
 import { parseFormTxt } from "../../core/services/form-ir-service.js";
-import { runBulkImportByDirectory } from "../../core/services/import-modules-bulk.js";
+import {
+  type PreparedBulkImport,
+  prepareBulkImport,
+} from "../../core/services/import-modules-bulk.js";
 import { runListVbaModules } from "../../core/services/list-vba-modules-service.js";
 import { resolveSyncSelection } from "../../core/services/sync-directory-selection.js";
 import {
@@ -863,10 +866,12 @@ export class VbaModulesAdapter {
       !this.staged
     ) {
       return this.withStagedImports(params, signal, (adapter) =>
-        adapter.executeWithImportLint(toolName, { ...params, transactional: false }),
+        adapter.runBulkImportByDirectory({ ...params, transactional: false }),
       );
     }
-    const result = await this.executeWithImportLint(toolName, params);
+    const result = isDirectoryImport(toolName, params)
+      ? await this.runBulkImportByDirectory(params)
+      : await this.executeWithImportLint(toolName, params);
     if (
       toolName === "compile_binary" &&
       result.ok &&
@@ -883,13 +888,14 @@ export class VbaModulesAdapter {
   private async executeWithImportLint(
     toolName: string,
     params: Record<string, unknown>,
+    directory?: PreparedBulkImport,
   ): Promise<OperationResult<unknown>> {
     const isImport = toolName === "import_all" || toolName === "import_modules";
     const dryRun = params.dryRun === true || params.apply === false;
-    if (!isImport || dryRun) return this.executeCore(toolName, params);
+    if (!isImport || dryRun) return this.executeCore(toolName, params, directory);
 
     const target = await this.orchestrator.resolveExecutionTarget(params);
-    if (!target.ok) return this.executeCore(toolName, params);
+    if (!target.ok) return this.executeCore(toolName, params, directory);
     const findings = await this.collectImportLint(toolName, params, target.data);
     const newErrors = findings.filter((f) => f.severity === "error" && !f.inherited);
     if (newErrors.length > 0) {
@@ -907,7 +913,7 @@ export class VbaModulesAdapter {
       );
     }
 
-    const result = await this.executeCore(toolName, params);
+    const result = await this.executeCore(toolName, params, directory);
     const inherited = findings.filter((f) => f.inherited).map(lintDiagnostic);
     if (!result.ok || inherited.length === 0) return result;
     return { ...result, diagnostics: [...result.diagnostics, ...inherited] };
@@ -916,6 +922,7 @@ export class VbaModulesAdapter {
   private async executeCore(
     toolName: string,
     params: Record<string, unknown>,
+    directory?: PreparedBulkImport,
   ): Promise<OperationResult<unknown>> {
     if (toolName === "vba_orphan_audit") {
       return this.auditOrphans(params);
@@ -1026,7 +1033,7 @@ export class VbaModulesAdapter {
     //     below and defaults to a no-write plan (#1250).
     const dryRun = params.dryRun === true || params.apply === false;
     if (dryRun && (toolName === "import_all" || toolName === "import_modules")) {
-      return this.planImport(toolName, params);
+      return this.planImport(toolName, params, directory !== undefined);
     }
     // `dryRun && toolName === "delete_module"` handles dryRun:true or apply:false
     if (dryRun && toolName === "delete_module") {
@@ -1035,6 +1042,9 @@ export class VbaModulesAdapter {
     if (toolName === "fix_encoding" && resolveIsDryRun(params)) {
       return this.planFixEncoding(params);
     }
+
+    // An empty selection means no work, not the form gate's "all files" sentinel.
+    if (directory?.names.length === 0) return directory.run();
 
     // Issue #958 — pre-import structural quality gate. Every planned
     // .form.txt / .report.txt must parse with the strict FormIR parser
@@ -1053,16 +1063,7 @@ export class VbaModulesAdapter {
       }
     }
 
-    // Issue #807 (Feature 2) — import_modules bulk by directory. When
-    // `sourceDir` is provided AND `moduleNames` is empty/omitted, the
-    // adapter takes a dedicated path that walks the directory, chunks
-    // the resolved list, and dispatches each chunk as a sub-call. The
-    // chunked path NEVER crosses the runner boundary twice with
-    // overlapping modules. Backward-compat: when `moduleNames` is
-    // non-empty, the legacy single-call path is preserved exactly.
-    if (isDirectoryImport(toolName, params)) {
-      return this.runBulkImportByDirectory(params);
-    }
+    if (directory) return this.executePreparedDirectory(directory);
 
     // Issue #757 (C1) — `diff:true` is the legacy no-write alias for the
     // export_ family. Pre-#757 the adapter refused it outright via
@@ -2086,6 +2087,7 @@ export class VbaModulesAdapter {
   private async planImport(
     toolName: "import_all" | "import_modules",
     params: Record<string, unknown>,
+    directory: boolean,
   ): Promise<OperationResult<ImportPlanResult>> {
     const startedAt = Date.now();
     const target = await this.orchestrator.resolveExecutionTarget(params);
@@ -2105,7 +2107,10 @@ export class VbaModulesAdapter {
     );
     // Issue #958 — surface structural form-source defects in the plan so a
     // dryRun consumer sees exactly what the real run would fail closed on.
-    const formDefects = await this.collectImportFormDefects(toolName, params, target.data);
+    const emptySelection = directory && modulesPlanned.length === 0;
+    const formDefects = emptySelection
+      ? []
+      : await this.collectImportFormDefects(toolName, params, target.data);
     for (const defect of formDefects) {
       errors.push(`FORM_SOURCE_MALFORMED: ${defect.file} — ${defect.message}`);
     }
@@ -2114,11 +2119,9 @@ export class VbaModulesAdapter {
       warnings.push(formatLintFinding(finding));
     }
     // Issue #1865 — preview the divergences that an apply would refuse.
-    const divergences = await this.collectImportCodeBehindDivergences(
-      toolName,
-      params,
-      target.data,
-    );
+    const divergences = emptySelection
+      ? []
+      : await this.collectImportCodeBehindDivergences(toolName, params, target.data);
     for (const divergence of divergences) {
       warnings.push(formatCodeBehindWarning(divergence));
     }
@@ -2146,20 +2149,23 @@ export class VbaModulesAdapter {
     };
 
     // Issue #1866 item 3 — say what would change per module before apply:true.
-    const moduleClassifications = await this.classifyPlannedModules(
-      toolName,
-      {
-        ...params,
-        timeoutMs: deriveImportPlanClassificationTimeoutMs({
-          callTimeoutMs: params.timeoutMs,
-          targetTimeoutMs: target.data.timeoutMs,
-          elapsedMs: Date.now() - startedAt,
-        }),
-      },
-      target.data,
-      modulesPlanned,
-      warnings,
-    );
+    // Directory plans are disk-only. Classification would start Access on a snapshot.
+    const moduleClassifications = directory
+      ? undefined
+      : await this.classifyPlannedModules(
+          toolName,
+          {
+            ...params,
+            timeoutMs: deriveImportPlanClassificationTimeoutMs({
+              callTimeoutMs: params.timeoutMs,
+              targetTimeoutMs: target.data.timeoutMs,
+              elapsedMs: Date.now() - startedAt,
+            }),
+          },
+          target.data,
+          modulesPlanned,
+          warnings,
+        );
 
     return successResult(
       buildImportPlanResult({
@@ -2393,10 +2399,10 @@ export class VbaModulesAdapter {
       return failureResult(createDysflowError("MAPPING_ERROR", "Missing import_modules mapping."));
     }
 
-    const bulk = await runBulkImportByDirectory(
+    const prepared = await prepareBulkImport(
       {
         sourceDir,
-        requireCompleteDiscovery: this.staged,
+        requireCompleteDiscovery: this.staged || params.transactional === true,
         recursive,
         filePattern: filePatternValue ?? null,
         includeTests,
@@ -2434,6 +2440,18 @@ export class VbaModulesAdapter {
       },
       this.fileSystem,
     );
+    if (!prepared.ok) return prepared;
+    return this.executeWithImportLint(
+      "import_modules",
+      { ...params, moduleNames: [...prepared.data.names] },
+      prepared.data,
+    );
+  }
+
+  private async executePreparedDirectory(
+    directory: PreparedBulkImport,
+  ): Promise<OperationResult<unknown>> {
+    const bulk = await directory.run();
     if (!this.staged || !bulk.ok) return bulk;
     const { summary, chunkFailures } = bulk.data;
     if (chunkFailures.length || summary.errors || summary.imported !== summary.total) {
