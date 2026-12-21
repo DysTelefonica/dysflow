@@ -95,7 +95,7 @@ describe("MCP tool contract metadata", () => {
   });
 
   it("advertises modern tool safety footguns and key arguments (#593 + PR1a #621)", () => {
-    const descriptions = modernToolDescriptions();
+    const { descriptions, orphanParameters } = modernToolDescriptions();
 
     // #777 (Opción A cont.) — `dysflow_vba_execute` was REMOVED and its
     // alias `run_vba` (registered in alias-tools.ts) is NOT in
@@ -118,7 +118,12 @@ describe("MCP tool contract metadata", () => {
     // they are pre-existing aliases in `alias-tools.ts`. Their
     // description assertions live in `alias-tools.test.ts` instead.
 
-    expect(descriptions.access_force_cleanup_orphaned).toContain("confirmPid");
+    for (const parameter of ["pid", "implements_check", "confirmedRequiresConfirmation"]) {
+      expect(orphanParameters).toHaveProperty(parameter);
+      expect(descriptions.access_force_cleanup_orphaned).toContain(parameter);
+    }
+    expect(orphanParameters).not.toHaveProperty("confirmPid");
+    expect(descriptions.access_force_cleanup_orphaned).not.toContain("confirmPid");
     expect(descriptions.access_force_cleanup_orphaned).toContain("list");
     expect(descriptions.access_force_cleanup_orphaned).toContain("headless");
     // Issue #1862 — the listing and a confirmed retire need no allowWrites, so
@@ -137,11 +142,14 @@ function modernToolDescriptions() {
     },
   });
 
-  return Object.fromEntries(
+  const orphanParameters = tools.find((tool) => tool.name === "access_force_cleanup_orphaned")
+    ?.inputSchema?.properties;
+  const descriptions = Object.fromEntries(
     MODERN_TOOL_NAMES.map((toolName) => {
       const tool = tools.find((candidate) => candidate.name === toolName);
       expect(tool, `${toolName} must be advertised`).toBeDefined();
       return [toolName, tool?.description ?? ""];
     }),
   ) as Record<(typeof MODERN_TOOL_NAMES)[number], string>;
+  return { descriptions, orphanParameters };
 }
