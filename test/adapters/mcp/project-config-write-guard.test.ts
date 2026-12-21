@@ -17,7 +17,7 @@ type WriteGateMode =
 const writeGateCases = [
   ["missing-destination", "DESTINATION_ROOT_NOT_FOUND", "mkdir"],
   ["outside-access", "OUTSIDE_PROJECT_ROOT", "dysflow doctor --cwd"],
-  ["running-operation", "WRITE_LOCKED_BY_RUNNING_OP", "access_force_cleanup_orphaned"],
+  ["running-operation", "WRITE_LOCKED_BY_RUNNING_OP", "list_access_operations"],
   ["capabilities-disabled", "CAPABILITIES_DISALLOW_WRITE", "dysflow doctor --cwd"],
   ["project-id-mismatch", "PROJECT_ID_MISMATCH", "dysflow doctor --cwd"],
 ] as const satisfies readonly [WriteGateMode, string, string][];

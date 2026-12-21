@@ -272,12 +272,14 @@ callers do not have to re-filter `actionableDifferent` themselves.
     {}
     ```
 
-#### Kill a Specific Orphaned Process by PID (Write-gated)
+#### Retire a listed orphan by PID after explicit confirmation
 *   **Tool**: `access_force_cleanup_orphaned`
 *   **Arguments**:
     ```json
     {
-      "confirmPid": 4321
+      "pid": 4321,
+      "implements_check": "orphans_msaccess",
+      "confirmedRequiresConfirmation": true
     }
     ```
 

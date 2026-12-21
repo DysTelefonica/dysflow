@@ -226,8 +226,10 @@ and `cleanupAccessOperationResultContract` in
 Public dispatch regression coverage lives in
 `test/adapters/mcp/cleanup-inspection-1830.test.ts`.
 
+A `WRITE_LOCKED_BY_RUNNING_OP` refusal is not proof of an orphan. Check `list_access_operations({})` and wait for live owners. The next write rechecks registry entries and markers even when project discovery is cached. An `abandoned` entry alone does not block writes; after Access exits, retry without editing `operations.json` or calling `clear_worktree_cache`.
+
 ### `access_force_cleanup_orphaned`
-List orphaned headless `MSACCESS.EXE` processes and leftover `pwsh.exe` workers that per-process evidence ties to the project's `accessPath`, plus unattributed headless COM-launched Access in `unattributed[]`, or kill exactly one verified orphan only when `confirmPid` is explicitly provided.
+List orphaned headless `MSACCESS.EXE` processes and leftover `pwsh.exe` workers that per-process evidence ties to the project's `accessPath`, plus unattributed headless COM-launched Access in `unattributed[]`, or kill exactly one verified orphan only when `pid` and the required confirmation are provided.
 * **Parameters**:
   - `projectId` / `accessPath` (optional): Resolve the frontend database whose lock holders should be inspected.
   - `pid` (number, optional): When omitted or `null`, the tool lists candidates only and needs no `allowWrites`. When a listed positive PID is given, the tool retires that one process without `allowWrites` (#1862) once `implements_check:"orphans_msaccess"` and `confirmedRequiresConfirmation:true` are passed. It still refuses non-headless, wrong-path, non-MSACCESS, or Dysflow-owned processes, and a process that names an Access database outside the project.

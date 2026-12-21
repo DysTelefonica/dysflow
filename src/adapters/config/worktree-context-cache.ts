@@ -144,6 +144,14 @@ export class WorktreeContextCache {
       this.#misses += 1;
       return await this.#resolveDiagnostic(cached.context.cwd, request);
     }
+    // A context hit is not permission to reuse a previous write decision:
+    // neither the registry nor operation markers change project.json.
+    if (
+      typeof request.operation === "string" ||
+      cached.context.projectConfig.status === "write-locked-by-running-op"
+    ) {
+      return await this.#resolveDiagnostic(cached.context.cwd, request);
+    }
     return cached.context.projectConfig;
   }
 
