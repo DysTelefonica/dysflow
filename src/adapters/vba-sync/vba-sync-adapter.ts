@@ -563,6 +563,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     );
     this.modulesAdapter = new VbaModulesAdapter(
       {
+        env: this.env,
         scriptPath: this.scriptPath,
         accessPassword: this.accessPassword,
         cwd: this.cwd,

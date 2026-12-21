@@ -90,6 +90,8 @@ The contract covers `export_modules`, `export_all`, `import_modules`, `import_al
 
 For `export_all` and `export_modules`, each destination-declaring call refreshes filesystem readiness before its write gate.
 
+An explicit `exportPath` takes precedence over `destinationRoot` for both commands. The [export adapter](../../src/adapters/vba-sync/vba-modules-adapter.ts) keeps the planned destination when it opens a temporary binary copy and rejects runtime destinations before export.
+
 Configured opt-in, explicit `destinationRoot`, and `exportPath` therefore check the current effective directory, not a cached existence verdict.
 
 Creating or deleting it is visible on the next export.

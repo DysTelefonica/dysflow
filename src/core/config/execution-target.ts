@@ -80,7 +80,7 @@ function absolutizeOverride(value: unknown, base: string): string | undefined {
   return isAbsolutePath(normalized) ? normalized : resolve(base, normalized);
 }
 
-function resolveDestinationRoot(value: string, base: string): ResolvedDestinationRoot {
+export function resolveDestinationRoot(value: string, base: string): ResolvedDestinationRoot {
   const absolute = isAbsolutePath(value) ? value : resolve(base, value);
   return absolute as ResolvedDestinationRoot;
 }

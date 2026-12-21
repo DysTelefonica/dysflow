@@ -51,7 +51,7 @@ import {
   type VerifyBaseStorePort,
 } from "../../core/services/vba-verify-base.js";
 import { verifyBaseWriteScope } from "../../core/services/vba-verify-base-recording.js";
-import { stringValue, truthy } from "../../core/utils/index.js";
+import { isAbsolutePath, stringValue, truthy } from "../../core/utils/index.js";
 import {
   removeTemporaryDirectoryWithRetry,
   TemporaryDirectoryCleanupError,
@@ -218,7 +218,10 @@ const MODULE_MAPPINGS: Record<string, DirectMapping> = {
 };
 
 import type { DysflowConfig } from "../../core/config/dysflow-config.js";
-import type { ResolvedDestinationRoot } from "../../core/config/execution-target.js";
+import {
+  type ResolvedDestinationRoot,
+  resolveDestinationRoot,
+} from "../../core/config/execution-target.js";
 import type { AccessOperationPreflightCleanupResult } from "../../core/operations/access-operation-preflight.js";
 import type { VbaExecutionTarget } from "../../core/services/vba-source-comparison.js";
 import type { VbaManagerExecutor } from "./vba-sync-adapter.js";
@@ -535,7 +538,11 @@ export class VbaModulesAdapter {
       execute: async (stagingPath) =>
         this.orchestrator.executeMappedTool(
           toolName,
-          { ...effectiveParams, accessPath: stagingPath },
+          {
+            ...effectiveParams,
+            accessPath: stagingPath,
+            ...(preResolvedTarget ? { destinationRoot: preResolvedTarget.destinationRoot } : {}),
+          },
           mapping,
           {
             trackedAccessPath: binaryPath,
@@ -793,7 +800,14 @@ export class VbaModulesAdapter {
       await copyFile(binaryPath, stagingPath);
       result = await this.orchestrator.executeMappedTool(
         toolName,
-        { ...effectiveParams, accessPath: stagingPath, transactional: false },
+        // A staged accessPath re-enters explicit config resolution. Keep the
+        // destination that passed the export guard instead of defaulting to cwd.
+        {
+          ...effectiveParams,
+          accessPath: stagingPath,
+          destinationRoot: target?.destinationRoot,
+          transactional: false,
+        },
         mapping,
       );
     } catch (error) {
@@ -1148,29 +1162,20 @@ export class VbaModulesAdapter {
         ? { ...params, destinationRoot: exportPath }
         : params;
 
-    // F1 (#619): after the explicit-exportPath guard, resolve the target and refuse
-    // if destinationRoot (from project config, context defaults, or a caller override)
-    // falls inside the dysflow production runtime. The runner MUST NOT be invoked
-    // when the resolved target is unsafe; mirror vba-execution-adapter.ts:160-175.
-    //
-    // #644 — runtime-guard regression fix: when the user has supplied an explicit
-    // exportPath, the exportPath guard above has ALREADY validated the user's intent.
-    // The orchestrator's resolved destinationRoot is then irrelevant for the
-    // destinationRoot guard, because the runner receives `effectiveParams` with
-    // `destinationRoot: exportPath` (see lines above). Trusting the user's explicit
-    // override is the correct contract; without this guard, the user's safe export
-    // path would be silently shadowed by whatever the orchestrator resolves
-    // (misconfigured project config, MCP context defaults, etc.), breaking the
-    // `exportPath` override path documented in #185.
+    // An absolute exportPath supersedes the configured root (#644). For a
+    // relative path only the project-aware resolver knows the actual directory.
     let resolvedExportTarget: OperationResult<VbaModulesExecutionTarget> | undefined;
     if (toolName === "export_modules" || toolName === "export_all") {
       const target = await this.orchestrator.resolveExecutionTarget(effectiveParams);
       if (!target.ok) return target;
-      resolvedExportTarget = target;
+      const destinationRoot =
+        exportPath !== undefined && isAbsolutePath(exportPath)
+          ? resolveDestinationRoot(exportPath, this.orchestrator.cwd)
+          : target.data.destinationRoot;
+      resolvedExportTarget = { ...target, data: { ...target.data, destinationRoot } };
       if (
-        exportPath === undefined &&
         isWithinRuntime(
-          target.data.destinationRoot,
+          destinationRoot,
           this.orchestrator.env ?? (process.env as Record<string, string | undefined>),
         )
       ) {
