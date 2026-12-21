@@ -30,6 +30,13 @@ While the tests run, a watcher on the sandbox Access PID looks for blocking dial
 - Any other dialog (`MsgBox`, `InputBox`, a modal form): the sandbox Access is stopped, `VBA_MODAL_BLOCKED`.
 - Per-test bound (`stallTimeoutMs`, defaulting to the project `timeoutMs` when omitted; #2046): starts after sandbox copy and compile finish. No test finishing for that long with no dialog open stops the sandbox Access and returns `VBA_TEST_STALLED` naming `error.details.currentTest`.
 
+An explicit run `timeoutMs` does not replace the per-test default. The first deadline wins:
+the whole-run cap returns `VBA_MANAGER_TIMEOUT`; a test stall returns `VBA_TEST_STALLED`.
+The host monitors tracked `running_tests` progress independently of the worker.
+A deadline requests cancellation and allows up to 750 ms for the executor to respond
+before finalization. Process checks and cleanup follow. Inspect `reapedProcessPids`
+and `cleanupWarnings` rather than assuming that a timeout killed Access.
+
 The watcher stops only the PID the session owns, and only when it is an `MSACCESS` process (HR-2).
 
 ## Long runs: start detached, keep working, fetch the result
