@@ -68,8 +68,7 @@ A per-call override (rarely needed):
 
 ## Sync and import ownership
 
-The table traces the adapter entry points before and after the #2089 extractions.
-Paths below are relative to [the VBA adapters](../../src/adapters/vba-sync/) or [the core services](../../src/core/services/).
+Paths in this #2089 map refer to [VBA adapters](../../src/adapters/vba-sync/) or [core services](../../src/core/services/).
 
 | Rule | Before | Current owner |
 | --- | --- | --- |
@@ -82,6 +81,7 @@ Paths below are relative to [the VBA adapters](../../src/adapters/vba-sync/) or 
 | Route exports | Staging could select a different output directory. | `vba-modules-adapter.ts` preserves the validated export destination when the binary path changes. |
 
 The [scope and publication fixtures](../../test/adapters/vba-sync/sync-binary-scope-2089.test.ts) exercise persisted effects.
+
 The [bulk adapter fixtures](../../test/adapters/vba-sync/vba-modules-adapter-import-bulk.test.ts) compare plans with dispatched names.
 
 ## VBA import orchestration
