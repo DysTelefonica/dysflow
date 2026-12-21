@@ -26,7 +26,7 @@ import {
   confirmationRequired,
   enforceRequiresConfirmation,
 } from "../../../src/adapters/mcp/dispatch-common";
-import { doctorCheckMetadata } from "../../../src/cli/commands/doctor/checks/types";
+import { doctorCheckMetadata } from "../../../src/core/contracts/doctor-check-metadata";
 
 describe("enforceRequiresConfirmation — Slice 3 RED tests", () => {
   // === Acceptance per the unified policy ===

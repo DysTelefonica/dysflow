@@ -25,6 +25,11 @@ Adapters MUST NOT import from sibling adapters for shared request validation, sc
 The shared validation kernel lives in `src/shared/validation/**`. HTTP and MCP adapters reuse its
 request schemas and `validateInput()` behavior without a lateral dependency.
 
+MCP and CLI share [diagnostic metadata](../../src/core/contracts/doctor-check-metadata.ts).
+The CLI owns presentation labels and exit codes.
+
+The [boundary check](../../scripts/check-core-adapter-boundary.mjs) rejects direct MCP imports from `src/cli` in the default lint run.
+
 ## MCP stdio adapter
 
 The MCP adapter registers tools over core services:

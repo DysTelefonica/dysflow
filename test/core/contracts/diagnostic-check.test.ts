@@ -6,10 +6,6 @@
 
 import { describe, expect, it } from "vitest";
 import { buildDiagnoseChecks } from "../../../src/adapters/mcp/diagnose-tool.js";
-import {
-  DOCTOR_CHECK_METADATA,
-  type DoctorCategoryCheck,
-} from "../../../src/cli/commands/doctor/checks/types.js";
 import type {
   CheckId,
   DiagnosticCategory,
@@ -24,6 +20,10 @@ import type {
   RequiresConfirmationError,
   RequiresConfirmationOverride,
 } from "../../../src/core/contracts/diagnostic-registry.js";
+import {
+  DOCTOR_CHECK_METADATA,
+  type DoctorCategoryCheck,
+} from "../../../src/core/contracts/doctor-check-metadata.js";
 import type { Remediation } from "../../../src/core/contracts/remediation.js";
 
 describe("DoctorCategoryCheck PR 2 migration", () => {

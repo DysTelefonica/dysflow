@@ -27,13 +27,13 @@ import { diagnoseResultContract } from "./contracts/bootstrap-result-contracts.j
 
 import { existsSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
-import { doctorCheckMetadata } from "../../cli/commands/doctor/checks/types.js";
 import type {
   CheckId,
   DiagnosticCategory,
   ReasonCode,
   Severity,
 } from "../../core/contracts/diagnostic-check.js";
+import { doctorCheckMetadata } from "../../core/contracts/doctor-check-metadata.js";
 import { remediationText } from "../../core/contracts/remediation.js";
 import {
   type AccessOperationListEntry,

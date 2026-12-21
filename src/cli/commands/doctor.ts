@@ -7,6 +7,7 @@ import { nodeRegistryFileSystem } from "../../adapters/operations/node-registry-
 import { createDefaultPowerShellExecutor } from "../../adapters/powershell/default-executor.js";
 import { createWindowsAccessOperationPreflightCleanup } from "../../adapters/process/windows-processes.js";
 import { nodeLockFileSystem } from "../../adapters/runner/node-lock-file-system.js";
+import type { DoctorCategoryCheck } from "../../core/contracts/doctor-check-metadata.js";
 import type { OperationResult } from "../../core/contracts/index.js";
 import { createProjectAccessOperationRegistry } from "../../core/operations/access-operation-registry.js";
 import { AccessPowerShellRunner } from "../../core/runner/access-runner.js";
@@ -18,15 +19,11 @@ import {
   runSupplementDriftCheckFromEnv,
   type SupplementDriftDiagnostic,
 } from "./codegraph-supplement-drift-check.js";
+import { DOCTOR_CATEGORY_LABELS, type DoctorCategoryId } from "./doctor/checks/category-labels.js";
 import { runExternalDepsChecks } from "./doctor/checks/external-deps.js";
 import { runMcpAcceptanceContractChecks } from "./doctor/checks/mcp-acceptance.js";
 import { runProjectConfigChecks } from "./doctor/checks/project-config.js";
 import { runRuntimeConsumerChecks } from "./doctor/checks/runtime-consumer.js";
-import {
-  DOCTOR_CATEGORY_LABELS,
-  type DoctorCategoryCheck,
-  type DoctorCategoryId,
-} from "./doctor/checks/types.js";
 import { runVbaStructureChecks } from "./doctor/checks/vba-structure.js";
 import { getHome, resolveAgentConfigPaths } from "./install/agent-config.js";
 import {
