@@ -382,6 +382,7 @@ export async function compareSourceAgainstBinary(
     const requestedModules = stringArray(params.moduleNames);
     if (requestedModules.length > 0) {
       const chunkRun = await runChunkedVerify({
+        compareChunk: compareSourceAgainstBinary,
         params,
         ctx,
         fileSystem,

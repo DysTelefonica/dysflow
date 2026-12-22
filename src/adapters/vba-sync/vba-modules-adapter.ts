@@ -225,7 +225,7 @@ import {
 } from "../../core/config/execution-target.js";
 import type { AccessOperationPreflightCleanupResult } from "../../core/operations/access-operation-preflight.js";
 import type { VbaExecutionTarget } from "../../core/services/vba-source-comparison.js";
-import type { VbaManagerExecutor } from "./vba-sync-adapter.js";
+import type { VbaManagerExecutor } from "./vba-sync-types.js";
 
 /** Dedicated staging directory created beside the binary for transactional writes. */
 const TRANSACTIONAL_STAGING_DIR = ".dysflow-transactional";
