@@ -1,8 +1,4 @@
-import {
-  type StartDysflowHttpServerOptions,
-  type StartedDysflowHttpServer,
-  startDysflowHttpServer,
-} from "../../adapters/http/server.js";
+import { startDysflowHttpServer } from "../../adapters/http/server.js";
 import { parseNamedArgs } from "./install-utils.js";
 import type { CliCommandContext, CliResult } from "./types.js";
 
@@ -122,6 +118,4 @@ function parseServeOptions(
   };
 }
 
-export type StartHttpAdapter = (
-  options: StartDysflowHttpServerOptions,
-) => Promise<Omit<StartedDysflowHttpServer, "server">>;
+export type { StartHttpAdapter } from "./types.js";

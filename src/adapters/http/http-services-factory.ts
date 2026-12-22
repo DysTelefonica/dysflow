@@ -20,7 +20,7 @@ import {
 import { nodeLockFileSystem } from "../runner/node-lock-file-system.js";
 import { createNodeVbaSourceResolver } from "../services/node-vba-source-resolver.js";
 import { VbaSyncAdapter } from "../vba-sync/vba-sync-adapter.js";
-import type { DysflowHttpServices } from "./server.js";
+import type { DysflowHttpServices } from "./http-service-types.js";
 
 export async function createHttpServices(
   env?: Record<string, string | undefined>,

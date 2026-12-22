@@ -30,6 +30,38 @@ The CLI owns presentation labels and exit codes.
 
 The [boundary check](../../scripts/check-core-adapter-boundary.mjs) rejects direct MCP imports from `src/cli` in the default lint run.
 
+## Import cycles
+
+At `dcec0d20`, [the static reporter](../../scripts/report-ts-import-cycles.mjs) counted four strongly connected components.
+
+It counts type imports, not dynamic imports. None of those four components alone demonstrated a startup failure.
+
+| Component | Original edges and disposition (#2089) |
+| --- | --- |
+| HTTP | `server.ts` calls the factory. The factory imported the service type from the server. Both now use [HTTP service types](../../src/adapters/http/http-service-types.ts). |
+| VBA forms and sync | The sync adapter loads the forms and modules adapters. Their return edges were executor types, now in [sync types](../../src/adapters/vba-sync/vba-sync-types.ts). |
+| CLI serve | Both edges were types. [Command types](../../src/cli/commands/types.ts) owns the startup signature; `serve.ts` re-exports it. |
+| Comparison | [Comparison](../../src/core/services/vba-source-comparison.ts) calls [chunking](../../src/core/services/vba-source-comparison-chunking.ts). Passing the comparison callback removes the dynamic return import. The seven comparison types stay with their owner rather than duplicating the result and filesystem contracts. |
+
+After #2089 A14, the compiled graph had 295 modules and no cycles, including its two local dynamic imports.
+
+Fresh Node processes loaded comparison and chunking in both orders. The emitted chunking module no longer imports comparison.
+HTTP, VBA sync and CLI serve also loaded independently.
+
+The [remaining static pair](../../scripts/baselines/ts-import-cycles.json) has no emitted return import.
+
+Run `node scripts/report-ts-import-cycles.mjs --check scripts/baselines/ts-import-cycles.json` to check the inventory.
+
+### MCP write policy
+
+The previous lazy edge ran from `dispatch-common` through `write-execution-dispatch`, `mcp-tool-risks` and `mcp-tool-contracts` to `alias-tools`, which loaded dispatch again.
+
+[Contracts](../../src/adapters/mcp/mcp-tool-contracts.ts) now use [alias names](../../src/adapters/mcp/alias-tool-names.ts) without loading handlers.
+
+This allows a static policy import covered by the [cycle test](../../test/quality-gates/ts-import-cycle-report.test.ts).
+
+Fresh processes imported both dispatch modules in either order. For `import_modules`, `requestRequiresWriteReady` returned true on apply and false on preview.
+
 ## MCP stdio adapter
 
 The MCP adapter registers tools over core services:

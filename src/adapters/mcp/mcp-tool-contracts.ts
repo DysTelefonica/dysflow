@@ -1,4 +1,4 @@
-import { ALIAS_TOOL_NAME_LIST, type AliasToolName } from "./alias-tools.js";
+import { ALIAS_TOOL_NAME_LIST, type AliasToolName } from "./alias-tool-names.js";
 import { type GeneratedDispatchToolName, MCP_TOOL_ROUTES } from "./dispatch-routes.js";
 import type { DysflowMcpToolName } from "./mcp-tool-registry.js";
 import type { ModernDysflowMcpToolName } from "./modern-tool-registry.js";

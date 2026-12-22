@@ -1,3 +1,7 @@
+import type {
+  StartDysflowHttpServerOptions,
+  StartedDysflowHttpServer,
+} from "../../adapters/http/server.js";
 import type { StdioServerOptions } from "../../adapters/mcp/stdio.js";
 import type { DysflowMcpTool } from "../../adapters/mcp/tools.js";
 import type { DysflowConfig } from "../../core/config/dysflow-config.js";
@@ -11,7 +15,10 @@ import type { PiPackageCommandRunner } from "./install/pi-package-manager.js";
 import type { SkillDoctorStatus } from "./install/skills-installer.js";
 import type { AgentName } from "./install-utils.js";
 import type { McpWiringCheck } from "./opencode-mcp-wiring.js";
-import type { StartHttpAdapter } from "./serve.js";
+
+export type StartHttpAdapter = (
+  options: StartDysflowHttpServerOptions,
+) => Promise<Omit<StartedDysflowHttpServer, "server">>;
 
 export type CliResult = {
   exitCode: number;

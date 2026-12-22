@@ -85,57 +85,22 @@ import { VbaFormsAdapter } from "./vba-forms-adapter.js";
 import { VbaModulesAdapter } from "./vba-modules-adapter.js";
 import type { VbaOperationsCleanupService } from "./vba-operations-adapter.js";
 import { VbaOperationsAdapter } from "./vba-operations-adapter.js";
-import type { DirectMapping } from "./vba-sync-types.js";
+import type {
+  DirectMapping,
+  VbaManagerExecutionRequest,
+  VbaManagerExecutionResult,
+  VbaManagerExecutor,
+} from "./vba-sync-types.js";
 import { FileVerifyBaseStore } from "./verify-base-file-store.js";
 
 export type {
+  VbaManagerExecutionRequest,
+  VbaManagerExecutionResult,
+  VbaManagerExecutor,
   VbaSourceComparisonEntry,
   VbaSourceComparisonFile,
   VbaSourceDiffEntry,
   VbaVerifyResult,
-};
-
-export type VbaManagerExecutionRequest = {
-  scriptPath: string;
-  action: string;
-  accessPath?: string;
-  destinationRoot: string;
-  moduleNames: readonly string[];
-  /**
-   * Set to true when the upstream caller explicitly provided a moduleNames
-   * list (including an empty array). Lets the PowerShell script distinguish
-   * "explicit empty" (R4 no-op plan) from "not provided" (import-all
-   * fallback). When undefined or false, the script applies the legacy
-   * "ModuleNamesJson absent -> import everything under ModulesPath" rule.
-   */
-  moduleNamesProvided?: boolean;
-  password?: string;
-  json: boolean;
-  extra: Record<string, string | boolean | number | undefined>;
-  timeoutMs: number;
-  operationId?: string;
-  operationFile?: string;
-  cwd?: string;
-  env?: Record<string, string | undefined>;
-  signal?: AbortSignal;
-};
-
-export type VbaManagerExecutionResult = {
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-  durationMs: number;
-  timedOut: boolean;
-  /** True only when an explicit AbortSignal cancellation terminated the worker. */
-  aborted?: boolean;
-  /**
-   * #781 P2 — propagated from `spawnPowerShellProcess` when the underlying
-   * `child_process.spawn` itself failed (e.g. ENOENT, EACCES). Distinct from
-   * `timedOut: true`. When set, the executor layer in `executeMappedTool`
-   * surfaces a `POWERSHELL_SPAWN_FAILED` diagnostic instead of falling
-   * through to the generic exit-code failure path.
-   */
-  spawnError?: string;
 };
 
 type TrackedVbaManagerOperation = {
@@ -161,10 +126,6 @@ const DEFAULT_MARKER_POLL_INTERVAL_MS = 1_000;
  * PID is not attributed yet still reads as live to a detached start.
  */
 const REGISTRY_HEARTBEAT_MS = 30_000;
-
-export type VbaManagerExecutor = (
-  request: VbaManagerExecutionRequest,
-) => Promise<VbaManagerExecutionResult>;
 
 export type VbaSyncAdapterOptions = {
   executor?: VbaManagerExecutor;

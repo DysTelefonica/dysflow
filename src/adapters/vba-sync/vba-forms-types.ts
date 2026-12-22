@@ -1,7 +1,6 @@
 import type { OperationResult } from "../../core/contracts/index.js";
 import type { CodeGraphVbaInvoker } from "../codegraph-vba/index.js";
-import type { VbaManagerExecutor } from "./vba-sync-adapter.js";
-import type { DirectMapping } from "./vba-sync-types.js";
+import type { DirectMapping, VbaManagerExecutor } from "./vba-sync-types.js";
 
 export type FormsExecutionTarget = {
   destinationRoot: string;
