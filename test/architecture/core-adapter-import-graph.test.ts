@@ -133,6 +133,30 @@ describe("core-to-adapter import graph gate", () => {
     expect(run(fixture.root)).toBe("");
   });
 
+  it("rejects MCP imports of CLI implementations but allows core metadata", () => {
+    const { root } = project("export const metadata = {};");
+    const mcp = join(root, "src", "adapters", "mcp");
+    const cli = join(root, "src", "cli");
+    mkdirSync(mcp, { recursive: true });
+    mkdirSync(cli);
+    writeFileSync(join(cli, "doctor.ts"), "export const metadata = {};");
+    const file = join(mcp, "diagnose.ts");
+    writeFileSync(file, 'import { metadata } from "../../cli/doctor.js";');
+    const result = spawnSync(process.execPath, [script], {
+      cwd: root,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("MCP CLI boundary failed");
+    expect(result.stderr).toContain(file);
+    expect(result.stderr.replaceAll("\\", "/")).toContain(
+      join(cli, "doctor.ts").replaceAll("\\", "/"),
+    );
+    writeFileSync(file, 'import { metadata } from "../../core/subject.js";');
+    expect(run(root)).toBe("");
+  });
+
   it("allows core-to-core and adapter-to-core dependencies", () => {
     const fixture = project('export { value } from "./legal.js";\n');
     writeFileSync(join(fixture.root, "src", "core", "legal.ts"), "export const value = true;\n");

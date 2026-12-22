@@ -1,6 +1,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { type DoctorCategoryCheck, doctorCheckMetadata } from "./types.js";
+import {
+  type DoctorCategoryCheck,
+  doctorCheckMetadata,
+} from "../../../../core/contracts/doctor-check-metadata.js";
 
 /**
  * Issue #1057 (F9) — Category A: validate `.dysflow/project.json` schema,

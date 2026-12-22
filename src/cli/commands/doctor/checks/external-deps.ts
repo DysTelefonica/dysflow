@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { type DoctorCategoryCheck, doctorCheckMetadata } from "./types.js";
+import {
+  type DoctorCategoryCheck,
+  doctorCheckMetadata,
+} from "../../../../core/contracts/doctor-check-metadata.js";
 
 const CODEGRAPH_STALE_MS = 24 * 60 * 60 * 1000;
 

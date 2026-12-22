@@ -1,7 +1,6 @@
 import path from "node:path";
-
-import { doctorCheckMetadata } from "../../cli/commands/doctor/checks/types.js";
 import type { CheckId } from "../../core/contracts/diagnostic-check.js";
+import { doctorCheckMetadata } from "../../core/contracts/doctor-check-metadata.js";
 import type { OperationResult } from "../../core/contracts/index.js";
 import type { DiagnosticRemediation } from "../../core/contracts/remediation.js";
 import { structureRemediation } from "../../core/contracts/remediation.js";
