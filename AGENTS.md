@@ -56,7 +56,9 @@ the Access runner) through PowerShell scripts. Architecture is **hexagonal / cle
 
 A `.codegraph/` index at the repo root holds a SQLite-backed symbol + call-path graph for the whole tree.
 
-When exploring or before editing, prefer the `codegraph-vba` MCP tool's `codegraph_explore` (pass `projectPath: "C:\Proyectos\dysflow"`) over `Read`/`Grep`/`Glob` — it returns the relevant symbols' line-numbered source + the call paths between them in one call, and includes dynamic-dispatch hops that grep cannot follow.
+Before exploring or editing, use `codegraph_explore` with the verified absolute worktree root as
+`projectPath`. See the PowerShell example under Hard rules. The graph includes call paths and
+dynamic-dispatch hops that text search cannot follow.
 
 See the "Hard rules" section for maintenance triggers and re-index command.
 
@@ -260,20 +262,28 @@ The `codegraph-vba` MCP server's `codegraph_explore` returns the relevant symbol
 
 Reach for it BEFORE `Read`/`Grep` when you need to understand or locate code, and reach for it BEFORE edits to verify a call path before changing it.
 
-The MCP tool has no default project — pass `projectPath: "C:\Proyectos\dysflow"` (or the equivalent absolute path) explicitly.
+Start PowerShell at the selected checkout root. A linked worktree has a `.git` file rather
+than a directory. Never substitute an enclosing repository or share, copy or symlink another
+worktree's index. Pass the JSON printed below as the arguments to `codegraph_explore`:
 
-Example query: `codegraph_explore({ query: "modulesAdapter.execute exportPath dispatch chain", maxFiles: 8, projectPath: "C:\\Proyectos\\dysflow" })`.
+```powershell
+$root = (Get-Item -LiteralPath .).FullName
+if (-not (Test-Path -LiteralPath (Join-Path $root '.git'))) { throw 'Start at the worktree root' }
+$top = git rev-parse --show-toplevel
+if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $top).FullName -ne $root) { throw 'Unexpected root' }
+$index = Join-Path $root '.codegraph'
+if (-not (Test-Path -LiteralPath $index -PathType Container)) {
+    gentle-ai codegraph init --cwd $root
+    if ($LASTEXITCODE -ne 0) { throw 'CodeGraph initialization failed' }
+}
+@{ projectPath = $root; query = 'modulesAdapter.execute exportPath dispatch chain'; maxFiles = 8 } |
+    ConvertTo-Json
+```
 
-- **Keep the `.codegraph/` index fresh — re-run after every code change.** A stale index is a silent
-  token sink: `codegraph_explore` answers return the OLD source, the agent reads the file again to
-  "verify", and 3–5× the tokens are spent for no benefit. Re-index whenever you:
-  - add, rename, or delete files
-  - change exported function signatures, type definitions, or dispatch routes
-  - touch the MCP layer (`src/adapters/mcp/**`)
-  - merge a PR that lands in `main`
-The standard tool is the `codegraph` CLI bundled with the MCP server — run `codegraph index C:\Proyectos\dysflow` (or `codegraph init` for a fresh index).
-
-Index drift is a P2 process defect; if you notice `codegraph_explore` returning answers that don't match the current source, re-index immediately.
+- **Refresh the selected index.** Run `codegraph sync -q $root` after code changes or merges,
+  before CLI queries, and when MCP watching is inactive or results are stale.
+- If initialization or sync fails, report the failure and use direct file inspection instead
+  of relying on stale results. Reserve `codegraph index` for explicit index-corruption recovery.
 
 - **Never delete remote branches.** Once a branch is pushed to `origin`, the ref stays there for the
   life of the repo. The PR is the merge artifact; the branch is the history (other contributors may
