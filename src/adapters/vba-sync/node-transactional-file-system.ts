@@ -1,5 +1,10 @@
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import type { TransactionalFileSystemPort } from "../../core/services/transactional-write.js";
+
+async function readFileBytes(path: string) {
+  const buf = await readFile(path);
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
 
 /**
  * Node `fs/promises` adapter for the transactional write port.
@@ -18,9 +23,24 @@ export const nodeTransactionalFileSystem: TransactionalFileSystemPort = {
     await stat(path)
       .then(() => true)
       .catch(() => false),
-  readFileBytes: async (path) => {
-    const buf = await readFile(path);
-    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  readFileBytes,
+  async *readFileChunks(path) {
+    // A spread adapter may substitute its own byte source. Never bypass it.
+    if (this.readFileBytes !== readFileBytes) {
+      yield await this.readFileBytes(path);
+      return;
+    }
+    const buffer = Buffer.alloc(256 * 1024);
+    const file = await open(path, "r");
+    try {
+      for (;;) {
+        const { bytesRead } = await file.read(buffer);
+        if (!bytesRead) return;
+        yield buffer.subarray(0, bytesRead);
+      }
+    } finally {
+      await file.close();
+    }
   },
   statMtimeMs: async (path) => {
     const stats = await stat(path);
