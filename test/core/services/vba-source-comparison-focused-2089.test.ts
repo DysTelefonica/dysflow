@@ -91,9 +91,30 @@ it("retains both document artifacts and observes edits on the next focused check
 });
 
 it("keeps large selected files comparable when their full text cannot be retained", async () => {
-  const { files, compare } = fixture();
+  const { files, reads, compare } = fixture();
   const body = "'".repeat(600_000);
   files.set(join(src, "Other.bas"), code("Wanted", body));
   files.set(join(bin, "Wanted.bas"), code("Wanted", body));
   expect((await compare(["Wanted"])).matched).toMatchObject([{ moduleName: "Wanted" }]);
+  for (const path of [join(src, "Other.bas"), join(bin, "Wanted.bas")]) {
+    expect(reads.filter((entry) => entry === path)).toHaveLength(2);
+  }
+});
+
+it("shares the retention budget across selected files within each tree", async () => {
+  const { files, reads, compare } = fixture();
+  files.clear();
+  const names = ["First", "Second"];
+  for (const root of [src, bin]) {
+    for (const name of names) {
+      files.set(join(root, `${name}.bas`), code(name, "'".repeat(300_000)));
+    }
+  }
+  expect((await compare(names)).matched).toHaveLength(2);
+  for (const root of [src, bin]) {
+    const perFile = names.map(
+      (name) => reads.filter((path) => path === join(root, `${name}.bas`)).length,
+    );
+    expect(perFile.sort()).toEqual([1, 2]);
+  }
 });

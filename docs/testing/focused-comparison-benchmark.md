@@ -52,4 +52,8 @@ A focused comparison reuses selected text up to 524,288 UTF-16 code units per tr
 
 Every invocation rediscovers both trees: the port provides no reliable invalidation signal for edits, additions, deletions or renames.
 
+The two trees are not an atomic snapshot. A focused check may compare text read during identity discovery even if an editor saves new content later in the same call.
+
+If files changed while the check was running, repeat it after the edits finish before deciding what to sync.
+
 The [regression cases](../../test/core/services/vba-source-comparison-focused-2089.test.ts) compare focused and exhaustive results for duplicate names and paired form artifacts.
