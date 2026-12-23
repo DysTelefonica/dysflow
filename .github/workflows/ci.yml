@@ -1,8 +1,7 @@
 name: CI
 
-# Cheap gate for every pull request and every push to main: lint, build, the
-# shrink-only MCP context budget and the unit/spec suite on a hosted Linux
-# runner. The Access E2E battery runs automatically only when a release tag is
+# Hosted Linux runs the unit suite with coverage; Windows runs offline Pester.
+# The Access E2E battery runs automatically only when a release tag is
 # pushed (.github/workflows/release.yml).
 #
 # The job name `CI` is the single required status check on main.
@@ -23,8 +22,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
-    name: CI
+  quality:
+    name: Linux quality and coverage
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -56,5 +55,51 @@ jobs:
       - name: MCP context budget
         run: pnpm mcp:context-budget
 
-      - name: Test
-        run: pnpm test
+      - name: Unit tests with V8 coverage
+        run: pnpm coverage
+
+  pester:
+    name: Windows offline Pester
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build CLI for transport tests
+        run: pnpm build
+
+      - name: Run guarded PowerShell contracts
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.7.1 -ErrorAction Stop
+          Get-Module Pester | Select-Object Name, Version
+          pnpm test:ps1
+          exit $LASTEXITCODE
+
+  ci:
+    name: CI
+    needs: [quality, pester]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both jobs to succeed
+        env:
+          QUALITY: ${{ needs.quality.result }}
+          PESTER: ${{ needs.pester.result }}
+        run: |
+          echo "Linux quality and coverage: $QUALITY; Windows offline Pester: $PESTER"
+          test "$QUALITY" = success && test "$PESTER" = success
