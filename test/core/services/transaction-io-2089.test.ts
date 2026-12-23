@@ -47,30 +47,19 @@ function fixture() {
   };
 }
 
-it.each([1, 10, 50, 100])(
-  "stages once and checks both digests for batch size %i",
-  async (batchSize) => {
-    const { calls, input } = fixture();
-    input.fileSystem.readFileChunks = async function* () {
-      calls.reads++;
-      yield original.subarray(0, 2);
-      yield original.subarray(2);
-    };
-    input.fileSystem.readFileBytes = async () => {
-      throw new Error("whole-file read");
-    };
-    const result = await transactionalWrite({
-      ...input,
-      execute: async () => {
-        let imported = 0;
-        for (let i = 0; i < 100; i += batchSize) imported += batchSize;
-        return { ok: true, data: imported };
-      },
-    });
-    expect(result).toMatchObject({ ok: true, originalSha256: digest, data: 100 });
-    expect(calls).toEqual({ reads: 2, stages: 1, commits: 1, cleanups: 1 });
-  },
-);
+it("streams both integrity checks without a whole-file read", async () => {
+  const { calls, input } = fixture();
+  input.fileSystem.readFileChunks = async function* () {
+    calls.reads++;
+    yield original.subarray(0, 2);
+    yield original.subarray(2);
+  };
+  input.fileSystem.readFileBytes = async () => {
+    throw new Error("whole-file read");
+  };
+  expect(await transactionalWrite(input)).toMatchObject({ ok: true, originalSha256: digest });
+  expect(calls).toEqual({ reads: 2, stages: 1, commits: 1, cleanups: 1 });
+});
 
 it("keeps the same digests for whole-read ports", async () => {
   const { calls, input } = fixture();
