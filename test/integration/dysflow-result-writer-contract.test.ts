@@ -13,6 +13,8 @@ async function discoverDysflowResultScripts(): Promise<string[]> {
     for (const entry of entries) {
       const relativePath = join(relativeDir, entry.name);
       if (entry.isDirectory()) {
+        // Pester doubles capture results in memory; only runtime writers own stdout.
+        if (relativePath === "tests") continue;
         await visit(relativePath);
         continue;
       }
@@ -35,7 +37,7 @@ function extractWriteDysflowResultFunction(source: string): string {
 }
 
 describe("PowerShell DYSFLOW_RESULT writer contract", () => {
-  it("covers every PowerShell script that defines Write-DysflowResult", async () => {
+  it("covers every runtime PowerShell script that defines Write-DysflowResult", async () => {
     await expect(discoverDysflowResultScripts()).resolves.toEqual([
       "scripts/dysflow-access-runner.ps1",
       "scripts/dysflow-vba-manager.ps1",
