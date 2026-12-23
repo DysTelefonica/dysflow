@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import type { DysflowError } from "../contracts/index.js";
 
@@ -48,6 +48,8 @@ export type TransactionalFileSystemPort = {
   exists(path: string): Promise<boolean>;
   /** Read raw bytes — used to compute SHA-256 of the original binary. */
   readFileBytes(path: string): Promise<Uint8Array>;
+  /** Optional bounded reader. Consume each chunk before advancing the iterator. */
+  readFileChunks?(path: string): AsyncIterable<Uint8Array>;
   /** File/directory mtime in milliseconds since epoch. */
   statMtimeMs(path: string): Promise<number>;
   /** List subdirectory names. Used by orphan cleanup. */
@@ -182,9 +184,14 @@ async function errorAfterRollback(
     : rollbackFailure(originalError, rollbackError);
 }
 
-async function sha256OfBytes(bytes: Uint8Array): Promise<string> {
-  const { createHash } = await import("node:crypto");
-  return createHash("sha256").update(bytes).digest("hex");
+async function sha256OfFile(fs: TransactionalFileSystemPort, path: string): Promise<string> {
+  const hash = createHash("sha256");
+  if (fs.readFileChunks) {
+    for await (const chunk of fs.readFileChunks(path)) hash.update(chunk);
+  } else {
+    hash.update(await fs.readFileBytes(path));
+  }
+  return hash.digest("hex");
 }
 
 export async function transactionalWrite<T>(
@@ -201,10 +208,9 @@ export async function transactionalWrite<T>(
 
   // 1. Record the original binary's SHA-256 BEFORE any mutation. This is
   //    the evidence the rollback path will be measured against.
-  const originalBytes = await fileSystem.readFileBytes(binaryPath).catch((err: unknown) => {
+  const originalSha256 = await sha256OfFile(fileSystem, binaryPath).catch((err: unknown) => {
     throw toErrorLike(err);
   });
-  const originalSha256 = await sha256OfBytes(originalBytes);
 
   // 2. Create the staging directory `<stagingRoot>/<uuid>/`.
   const txId = generateId();
@@ -313,7 +319,7 @@ export async function transactionalWrite<T>(
   }
   if (input.guardPublication) {
     try {
-      const current = await sha256OfBytes(await fileSystem.readFileBytes(binaryPath));
+      const current = await sha256OfFile(fileSystem, binaryPath);
       if (current !== originalSha256)
         throw {
           code: "TRANSACTIONAL_CONFLICT",
