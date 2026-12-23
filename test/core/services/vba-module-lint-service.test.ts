@@ -190,6 +190,30 @@ describe("vba-module-lint-service", () => {
     expect(report.summary).toMatchObject({ errors: 0, warnings: 1 });
   });
 
+  it("checks a continued ByRef argument even when the optional argument is omitted", async () => {
+    const report = await lintVbaModule({
+      module: "ContinuedArgs",
+      rules: ["arg-type-match"],
+      source: [
+        "Public Sub Run()",
+        '    SaveCount "bad"',
+        "End Sub",
+        "Private Sub SaveCount( _",
+        "    ByRef count As Long, _",
+        "    Optional ByVal enabled As Boolean = True)",
+        "End Sub",
+      ].join("\r\n"),
+    });
+
+    expect(report.flatDiagnostics).toEqual([
+      expect.objectContaining({
+        line: 2,
+        rule: "arg-type-match",
+        message: expect.stringContaining("'count' As Long"),
+      }),
+    ]);
+  });
+
   it("produces a clean report when rules is explicitly an empty array", async () => {
     const report = await lintVbaModule({
       module: "AnyModule",

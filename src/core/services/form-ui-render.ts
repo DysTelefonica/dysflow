@@ -30,6 +30,7 @@
 
 import type { FormIR, FormNode, PropertyEntry, ScalarEntry } from "../models/form-ir.js";
 import { MAX_SANE_TWIPS, parseBoundingBox } from "./form-ui-geometry.js";
+import { computeAsciiFit, escapeXml, setChar } from "./form-ui-render-primitives.js";
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -463,53 +464,6 @@ function paintFrame(
   return out;
 }
 
-/**
- * Replace one character at `index` in a fixed-width row. Bounds-checked;
- * returns the row unchanged when `index` is out of range or the cell is
- * already a frame/border character (so a label inside a 1-wide cell does
- * not stomp the box-drawing frame).
- */
-function setChar(row: string, index: number, ch: string, cellWidth: number): string {
-  if (index < 0 || index >= cellWidth) return row;
-  if (row.length < cellWidth) row = row.padEnd(cellWidth, " ");
-  const before = row.slice(0, index);
-  const after = row.slice(index + 1);
-  return before + ch + after;
-}
-
-/**
- * Compute the independent fit-to-grid scale for the ASCII layout. It fits
- * the controls' bounding box into the requested (inner) cell area by
- * choosing the smaller of `cellW/totalW` and `cellH/totalH` so the form
- * never overflows the terminal. An empty layout returns the trivial
- * 1.0 scale (so controls that DO exist never get clipped to invisible).
- */
-function computeAsciiFit(
-  controls: ReadonlyArray<FormPreviewControlLayout>,
-  cellW: number,
-  cellH: number,
-): { scaleX: number; scaleY: number } {
-  if (controls.length === 0) return { scaleX: 1, scaleY: 1 };
-  let minLeft = Number.POSITIVE_INFINITY;
-  let minTop = Number.POSITIVE_INFINITY;
-  let maxRight = 0;
-  let maxBottom = 0;
-  for (const control of controls) {
-    const rect = control.rect;
-    if (rect === null) continue;
-    if (rect.left < minLeft) minLeft = rect.left;
-    if (rect.top < minTop) minTop = rect.top;
-    const right = rect.left + rect.width;
-    const bottom = rect.top + rect.height;
-    if (right > maxRight) maxRight = right;
-    if (bottom > maxBottom) maxBottom = bottom;
-  }
-  const totalW = Math.max(1, maxRight - minLeft);
-  const totalH = Math.max(1, maxBottom - minTop);
-  const scale = Math.max(1e-6, Math.min(cellW / totalW, cellH / totalH));
-  return { scaleX: scale, scaleY: scale };
-}
-
 // ---------------------------------------------------------------------------
 // Warnings
 // ---------------------------------------------------------------------------
@@ -602,15 +556,6 @@ function unquote(value: string | undefined): string {
 function unquoteOrUndefined(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   return unquote(value) || undefined;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function controlAbbrev(control: FormPreviewControlLayout): string {
