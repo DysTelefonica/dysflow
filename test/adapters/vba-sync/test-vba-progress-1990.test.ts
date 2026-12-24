@@ -30,7 +30,13 @@ import {
   InMemoryAccessOperationRegistry,
 } from "../../../src/core/operations/access-operation-registry.js";
 
-const markerReadFailure = vi.hoisted(() => ({ path: "", code: "", readsLeft: 0, invalid: false }));
+const markerReadFailure = vi.hoisted(() => ({
+  path: "",
+  code: "",
+  readsLeft: 0,
+  invalid: false,
+  foreign: false,
+}));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -38,6 +44,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...actual,
     readFile: new Proxy(actual.readFile, {
       apply(read, receiver, args) {
+        if (args[0] === markerReadFailure.path && markerReadFailure.foreign) {
+          markerReadFailure.foreign = false;
+          return Promise.resolve(JSON.stringify({ operationId: "another-operation" }));
+        }
         if (args[0] === markerReadFailure.path && markerReadFailure.invalid) {
           markerReadFailure.invalid = false;
           return Promise.resolve("null");
@@ -77,7 +87,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Object.assign(markerReadFailure, { path: "", code: "", readsLeft: 0, invalid: false });
+  Object.assign(markerReadFailure, {
+    path: "",
+    code: "",
+    readsLeft: 0,
+    invalid: false,
+    foreign: false,
+  });
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -336,6 +352,65 @@ describe("test_vba progress in the operation registry (#1990)", () => {
 });
 
 describe("test_vba partial results survive a run cut short (#1990)", () => {
+  it.each([true, false])(
+    "uses a cached owner after marker removal only without a conflict (conflict: %s)",
+    async (conflict) => {
+      const registry = new InMemoryAccessOperationRegistry();
+      const killed: number[] = [];
+      const adapter = new VbaSyncAdapter({
+        operationRegistry: registry,
+        markerPollIntervalMs: 5,
+        preflightCleanup: {
+          cleanup: async () => ({ cleaned: [], killed: [], orphanedKilled: [], errors: [] }),
+        },
+        runOwnedAccessProcesses: {
+          processInspector: {
+            getProcess: async (pid) => ({
+              pid,
+              name: "MSACCESS.EXE",
+              startTime: START,
+              commandLine: "",
+              mainWindowHandle: 0,
+            }),
+          },
+          processKiller: {
+            kill: async (pid) => {
+              killed.push(pid);
+            },
+          },
+        },
+        executor: async (request) => {
+          if (!request.operationFile) throw new Error("Missing operation file");
+          await writeMarker(request, 1);
+          await waitFor(async () => {
+            const record = await registry.get(request.operationId ?? "");
+            return record && progressOf(record)?.completed === 1 ? record : undefined;
+          });
+          if (conflict) {
+            markerReadFailure.path = request.operationFile;
+            markerReadFailure.foreign = true;
+            await waitFor(async () => (markerReadFailure.foreign ? undefined : true));
+          }
+          rmSync(request.operationFile, { force: true });
+          return exited("", { exitCode: null, timedOut: true });
+        },
+        cwd: root,
+        accessPath: join(root, "front.accdb"),
+        destinationRoot: join(root, "src"),
+        env: {},
+      });
+      const result = await adapter.execute("test_vba", { proceduresJson: PROCEDURES_JSON });
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "VBA_MANAGER_TIMEOUT",
+          details: { testProgress: { completed: 1 } },
+        },
+      });
+      expect(killed).toEqual(conflict ? [] : [ACCESS_PID]);
+    },
+  );
+
   it("keeps the finished tests in the record and the envelope when the caller cancels", async () => {
     const registry = new InMemoryAccessOperationRegistry();
     const controller = new AbortController();
