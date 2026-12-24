@@ -2,7 +2,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "typescript-js-api";
 
 const DEFAULT_TARGET = "src/core";
 const SKIP_DIRECTORIES = new Set([".git", "coverage", "dist", "node_modules", "scratch"]);

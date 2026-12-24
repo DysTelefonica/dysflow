@@ -2,7 +2,7 @@
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import ts from "typescript";
+import ts from "typescript-js-api";
 
 function compareUtf16CodeUnits(left, right) {
   if (left < right) return -1;

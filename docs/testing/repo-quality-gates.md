@@ -9,6 +9,8 @@ Owner: repo-engineering-hardening
 - `pnpm test:e2e:mcp` — MCP E2E battery (`node E2E_testing/mcp-e2e.mjs`).
 - `pnpm test:ps1` — PowerShell/Pester contracts (`scripts/tests/Invoke-OfflinePester.ps1`). The run refuses real Access and real process kills; see [offline Pester tests](../../scripts/tests/README.md).
 - `pnpm build` — TypeScript compile.
+- `typescript` is the native compiler that runs `tsc`. Its package no longer exposes the JavaScript
+  compiler API, so the architecture scripts import `typescript-js-api`, an alias of TypeScript 6.
 - `pnpm lint` — three-stage check:
   1. `node scripts/check-core-adapter-boundary.mjs` — `src/core` must not import `src/adapters`.
   2. `node scripts/check-optional-presence-guards.mjs` — no unchecked `in` / `hasOwnProperty` on optional config/params fields.
