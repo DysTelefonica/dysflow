@@ -86,8 +86,11 @@ export async function findCoreAdapterBoundaryViolations(
   targetPath = DEFAULT_TARGET,
   projectRoot = process.cwd(),
 ) {
+  return findForbiddenImports(targetPath, projectRoot, path.join(projectRoot, "src", "adapters"));
+}
+
+async function findForbiddenImports(targetPath, projectRoot, forbiddenRoot) {
   const options = loadCompilerOptions(projectRoot);
-  const adapterRoot = path.join(projectRoot, "src", "adapters");
   const files = await collectTypeScriptFiles(targetPath);
   const violations = [];
   const seen = new Set();
@@ -108,7 +111,7 @@ export async function findCoreAdapterBoundaryViolations(
         options,
         ts.sys,
       ).resolvedModule;
-      if (resolved === undefined || !isWithin(resolved.resolvedFileName, adapterRoot)) continue;
+      if (resolved === undefined || !isWithin(resolved.resolvedFileName, forbiddenRoot)) continue;
       const start = reference.node.getStart(sourceFile);
       const key = `${canonical(filePath)}:${start}:${canonical(resolved.resolvedFileName)}`;
       if (seen.has(key)) continue;
@@ -134,6 +137,13 @@ async function main() {
       ),
     )
   ).flat();
+  const coreFailed = violations.length > 0;
+  const mcpRoot = path.resolve("src/adapters/mcp");
+  const cliImports =
+    targets.length === 0 && ts.sys.directoryExists(mcpRoot)
+      ? await findForbiddenImports(mcpRoot, process.cwd(), path.resolve("src/cli"))
+      : [];
+  violations.push(...cliImports);
   violations.sort((left, right) =>
     `${left.filePath}:${left.line}:${left.column}:${left.resolvedTarget}`.localeCompare(
       `${right.filePath}:${right.line}:${right.column}:${right.resolvedTarget}`,
@@ -141,9 +151,14 @@ async function main() {
   );
 
   if (violations.length === 0) return;
-  console.error(
-    "Core adapter boundary failed. Files under src/core must not import from src/adapters; inject adapter implementations from composition roots instead.",
-  );
+  if (cliImports.length)
+    console.error(
+      "MCP CLI boundary failed. Move shared diagnostic metadata to core contracts instead of importing src/cli from src/adapters/mcp.",
+    );
+  if (coreFailed)
+    console.error(
+      "Core adapter boundary failed. Files under src/core must not import from src/adapters; inject adapter implementations from composition roots instead.",
+    );
   for (const violation of violations) {
     console.error(
       `${violation.filePath}:${violation.line}:${violation.column} -> ${violation.resolvedTarget}`,

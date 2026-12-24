@@ -30,6 +30,29 @@ describe("vba-test-manifest-service", () => {
     expect(report.summary).toMatchObject({ totalTests: 2, validTests: 2, errorCount: 0 });
   });
 
+  it("requires the continued ByRef argument but allows the optional one to be omitted", () => {
+    const report = validateVbaTestManifest(
+      [
+        { procedure: "Test_Count", args: [2] },
+        { procedure: "Test_Count", args: [] },
+        { procedure: "Test_Count", args: ["bad"] },
+      ],
+      {
+        TestModule: [
+          "Public Sub Test_Count( _",
+          "    ByRef count As Long, _",
+          "    Optional ByVal enabled As Boolean = True)",
+          "End Sub",
+        ].join("\r\n"),
+      },
+    );
+
+    expect(report.errors).toEqual([
+      expect.objectContaining({ code: "ARG_COUNT_MISMATCH", testIndex: 2 }),
+      expect.objectContaining({ code: "ARG_TYPE_MISMATCH", testIndex: 3, index: 1 }),
+    ]);
+  });
+
   it("reports a typed error when a manifest references a missing procedure", () => {
     const report = validateVbaTestManifest([{ procedure: "Test_Missing", args: [] }], modules);
 

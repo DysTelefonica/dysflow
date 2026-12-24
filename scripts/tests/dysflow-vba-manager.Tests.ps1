@@ -9,17 +9,19 @@
 
 Import-Module (Join-Path $PSScriptRoot ".." "lib" "dysflow-vba-import-transport.psm1") -Force
 
-# Helper to stub/mock Write-DysflowResult for functions extracted via AST
-function global:Write-DysflowResult {
-    param(
-        [Parameter(Mandatory = $true)] [object] $Result,
-        [Parameter(Mandatory = $false)] [int] $Depth = 20
-    )
-    $json = ($Result | ConvertTo-Json -Compress -Depth $Depth) -replace "[\r\n]+"," "
-    if ($null -ne $script:HostMessages) {
-        $script:HostMessages.Add("DYSFLOW_RESULT " + $json)
+BeforeAll {
+    # Keep the result sink local to this file, independent of discovery order.
+    function Write-DysflowResult {
+        param(
+            [Parameter(Mandatory = $true)] [object] $Result,
+            [Parameter(Mandatory = $false)] [int] $Depth = 20
+        )
+        $json = ($Result | ConvertTo-Json -Compress -Depth $Depth) -replace "[\r\n]+"," "
+        if ($null -ne $script:HostMessages) {
+            $script:HostMessages.Add("DYSFLOW_RESULT " + $json)
+        }
+        Write-Output $json
     }
-    Write-Output $json
 }
 
 Describe "dysflow-vba-manager.ps1 — script structure" {
@@ -2029,13 +2031,15 @@ Describe "Invoke-ExportAction — behavioral (decompose S1)" {
             (Resolve-Path $script:VbaManagerPath).Path,
             [ref]$null, [ref]$null
         )
-        $fnAst = $ast.FindAll(
-            { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-              $args[0].Name -eq 'Invoke-ExportAction' },
-            $true
-        ) | Select-Object -First 1
-        if (-not $fnAst) { throw "Invoke-ExportAction not found in $($script:VbaManagerPath)" }
-        Invoke-Expression $fnAst.Extent.Text
+        foreach ($fnName in @('Merge-DocumentModuleObjectNames', 'Invoke-ExportAction')) {
+            $fnAst = $ast.Find(
+                { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                  $args[0].Name -eq $fnName },
+                $true
+            )
+            if (-not $fnAst) { throw "$fnName not found in $($script:VbaManagerPath)" }
+            Invoke-Expression $fnAst.Extent.Text
+        }
 
         # Stub Write-Status — swallow console output in tests
         function script:Write-Status { param([string]$Message, $Color) }
@@ -3302,6 +3306,7 @@ Describe "Invoke-RunTestsAction — behavioral (decompose S6)" {
     }
 
     BeforeEach {
+        . (Join-Path $PSScriptRoot ".." "lib" "dysflow-modal-watcher.ps1")
         $script:BatchCalled = $false
         $script:OpenCalled = $false
         $script:BatchResult = @()
@@ -3618,7 +3623,7 @@ Describe "Invoke-ImportAction — behavioral (decompose S7)" {
         # Mock Write-DysflowResult so we can capture the structured payload the action emits.
         # The real function writes the DYSFLOW_RESULT sentinel via [Console]::Out.WriteLine,
         # which Pester cannot intercept; capturing the parameter is the only reliable seam.
-        function script:Write-DysflowResult {
+        function Write-DysflowResult {
             param([Parameter(Mandatory = $true)] [object] $Result,
                   [Parameter(Mandatory = $false)] [int] $Depth = 20)
             $script:DysflowResults.Add($Result)
@@ -4736,7 +4741,7 @@ Describe "Invoke-ExportAction — missing module pre-validation (#804, total ove
                 param($VbProject, [string]$ModuleName, $ModulesPath, $AccessApplication)
                 $script:ExportedModules.Add($ModuleName)
             }
-            function script:Write-DysflowResult {
+            function Write-DysflowResult {
                 param([Parameter(Mandatory = $true)] [object] $Result,
                       [Parameter(Mandatory = $false)] [int] $Depth = 20)
                 $script:DysflowResults.Add($Result)
@@ -4811,7 +4816,7 @@ Describe "Invoke-ExportAction — missing module pre-validation (#804, total ove
                 param($VbProject, [string]$ModuleName, $ModulesPath, $AccessApplication)
                 $script:ExportedModules.Add($ModuleName)
             }
-            function script:Write-DysflowResult {
+            function Write-DysflowResult {
                 param([Parameter(Mandatory = $true)] [object] $Result,
                       [Parameter(Mandatory = $false)] [int] $Depth = 20)
                 $script:DysflowResults.Add($Result)
@@ -4869,7 +4874,7 @@ Describe "export_modules_succeeds_against_form_with_anomalous_module_name" {
         }
 
         function script:Write-Status { param([string]$Message, $Color) }
-        function script:Write-DysflowResult { param($Result, [int]$Depth = 20) $script:ExportResult = $Result }
+        function Write-DysflowResult { param($Result, [int]$Depth = 20) $script:ExportResult = $Result }
         function script:Resolve-AccessObjectInfo {
             param($AccessApplication, [string]$ModuleName)
             [pscustomobject]@{ Exists = $true; Kind = 'Form'; Name = 'FormFormX' }
@@ -5754,7 +5759,7 @@ Describe "Export-DataStructure — ERD stamp and schema completeness (#1861)" {
         }
 
         function script:Write-Status { param([string]$Message, $Color) }
-        function script:Write-DysflowResult { param($Result, $Depth) }
+        function Write-DysflowResult { param($Result, $Depth) }
         function script:New-DaoDbEngine { return $script:FakeEngine }
 
         function script:New-FakeSchema {

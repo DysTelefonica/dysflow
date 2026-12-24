@@ -1,7 +1,6 @@
 import path from "node:path";
-
-import { doctorCheckMetadata } from "../../cli/commands/doctor/checks/types.js";
 import type { CheckId } from "../../core/contracts/diagnostic-check.js";
+import { doctorCheckMetadata } from "../../core/contracts/doctor-check-metadata.js";
 import type { OperationResult } from "../../core/contracts/index.js";
 import type { DiagnosticRemediation } from "../../core/contracts/remediation.js";
 import { structureRemediation } from "../../core/contracts/remediation.js";
@@ -29,6 +28,7 @@ import {
   withSchemaVersion,
 } from "./result-translation.js";
 import { type JsonObjectSchema, type JsonSchemaProperty, MCP_TOOL_SCHEMAS } from "./schemas.js";
+import { resolveEffectiveDryRunInput } from "./write-execution-dispatch.js";
 
 /**
  * Round-12 (#972) — uniform ErrorEnvelope. `explain`-mode-aware helper
@@ -211,10 +211,6 @@ export async function requestRequiresWriteReady(
   // dispatch seam still verifies containment against the resolved root.
   if (toolName === "generate_erd" && isProjectRelativeErdPath(request.erdPath)) return false;
 
-  // Load the policy seam only when a concrete request needs it. A static import
-  // here creates an initialization cycle through risks -> contracts -> tools,
-  // which can expose an uninitialized contract registry to ESM consumers.
-  const { resolveEffectiveDryRunInput } = await import("./write-execution-dispatch.js");
   const effectiveInput = resolveEffectiveDryRunInput(toolName, policy, request);
   return !resolveIsDryRun(effectiveInput);
 }

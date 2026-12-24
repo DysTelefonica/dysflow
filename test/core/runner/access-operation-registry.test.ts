@@ -516,7 +516,7 @@ describe("FileAccessOperationRegistry — swallowed-I/O diagnostics (#478)", () 
       const garbage = "{ not valid json {{{";
       await writeFile(registryPath, garbage, "utf8");
 
-      const spy = vi.spyOn(console, "debug").mockImplementation(() => {});
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
       const registry = new FileAccessOperationRegistry({
         filePath: registryPath,
         fileSystem: nodeRegistryFileSystem,
@@ -550,14 +550,14 @@ describe("FileAccessOperationRegistry — swallowed-I/O diagnostics (#478)", () 
     const root = await mkdtemp(join(tmpdir(), "dysflow-registry-enoent-"));
     const registryPath = join(root, ".dysflow", "runtime", "operations.json");
     try {
-      const spy = vi.spyOn(console, "debug").mockImplementation(() => {});
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
       const registry = new FileAccessOperationRegistry({
         filePath: registryPath,
         fileSystem: nodeRegistryFileSystem,
       });
       const result = await registry.listRecent();
       expect(result).toEqual([]);
-      // ENOENT must not trigger a debug log
+      // ENOENT must not trigger a diagnostic
       const swallowedIoCalls = spy.mock.calls.filter((call) =>
         (call[0] as string).includes("[dysflow:swallowed-io"),
       );
@@ -1203,7 +1203,7 @@ describe("Access operation registry additional branches", () => {
     try {
       await mkdir(join(root, ".dysflow", "runtime"), { recursive: true });
       await writeFile(registryPath, "{ not valid json }", "utf8");
-      vi.spyOn(console, "debug").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
       const registry = new FileAccessOperationRegistry({
         filePath: registryPath,
         fileSystem: nodeRegistryFileSystem,

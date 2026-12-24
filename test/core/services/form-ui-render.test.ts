@@ -262,6 +262,15 @@ describe("renderFormPreview — SVG output (issue #814)", () => {
 // ---------------------------------------------------------------------------
 
 describe("renderFormPreview — ASCII output (issue #814)", () => {
+  it("keeps a narrow grid bounded and escapes the form title in SVG", () => {
+    const { ascii, svg } = renderFormPreview(
+      { ...IR, name: `A&B <"C">'s` },
+      { ascii: { cellWidth: 7, cellHeight: 4 } },
+    );
+    expect(ascii.split("\n").map((row) => row.length)).toEqual([7, 7, 7, 7]);
+    expect(svg).toContain("<title>Form A&amp;B &lt;&quot;C&quot;&gt;&apos;s preview</title>");
+  });
+
   it("emits a rectangular box-drawing grid sized to the viewport", () => {
     const { ascii, viewport } = renderFormPreview(IR, {
       viewportScale: 0.001,

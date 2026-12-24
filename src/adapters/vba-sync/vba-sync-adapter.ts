@@ -33,6 +33,7 @@ import {
   reapRunOwnedAccess,
 } from "../../core/operations/run-owned-access-reap.js";
 import { extractResultPayload, RESULT_MARKER } from "../../core/runner/ps-result-channel.js";
+import { needsImportStage, stagedSyncFailure } from "../../core/services/sync-import-policy.js";
 import {
   parseTestVbaProgress,
   pendingTestVbaNotifications,
@@ -48,6 +49,10 @@ import {
   invalidateVerifyBase,
   type VerifyBaseStorePort,
 } from "../../core/services/vba-verify-base.js";
+import {
+  isValidTestRunOperationId,
+  TEST_RUN_OPERATION_ID_ENV,
+} from "../../core/test-runs/test-run-model.js";
 import { isRecord, sanitizeSecrets, stringValue, truthy } from "../../core/utils/index.js";
 import { logSwallowedIoError } from "../../core/utils/log-swallowed-io-error.js";
 import { findPackageRootNear } from "../../core/utils/package-info.js";
@@ -80,57 +85,22 @@ import { VbaFormsAdapter } from "./vba-forms-adapter.js";
 import { VbaModulesAdapter } from "./vba-modules-adapter.js";
 import type { VbaOperationsCleanupService } from "./vba-operations-adapter.js";
 import { VbaOperationsAdapter } from "./vba-operations-adapter.js";
-import type { DirectMapping } from "./vba-sync-types.js";
+import type {
+  DirectMapping,
+  VbaManagerExecutionRequest,
+  VbaManagerExecutionResult,
+  VbaManagerExecutor,
+} from "./vba-sync-types.js";
 import { FileVerifyBaseStore } from "./verify-base-file-store.js";
 
 export type {
+  VbaManagerExecutionRequest,
+  VbaManagerExecutionResult,
+  VbaManagerExecutor,
   VbaSourceComparisonEntry,
   VbaSourceComparisonFile,
   VbaSourceDiffEntry,
   VbaVerifyResult,
-};
-
-export type VbaManagerExecutionRequest = {
-  scriptPath: string;
-  action: string;
-  accessPath?: string;
-  destinationRoot: string;
-  moduleNames: readonly string[];
-  /**
-   * Set to true when the upstream caller explicitly provided a moduleNames
-   * list (including an empty array). Lets the PowerShell script distinguish
-   * "explicit empty" (R4 no-op plan) from "not provided" (import-all
-   * fallback). When undefined or false, the script applies the legacy
-   * "ModuleNamesJson absent -> import everything under ModulesPath" rule.
-   */
-  moduleNamesProvided?: boolean;
-  password?: string;
-  json: boolean;
-  extra: Record<string, string | boolean | number | undefined>;
-  timeoutMs: number;
-  operationId?: string;
-  operationFile?: string;
-  cwd?: string;
-  env?: Record<string, string | undefined>;
-  signal?: AbortSignal;
-};
-
-export type VbaManagerExecutionResult = {
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-  durationMs: number;
-  timedOut: boolean;
-  /** True only when an explicit AbortSignal cancellation terminated the worker. */
-  aborted?: boolean;
-  /**
-   * #781 P2 — propagated from `spawnPowerShellProcess` when the underlying
-   * `child_process.spawn` itself failed (e.g. ENOENT, EACCES). Distinct from
-   * `timedOut: true`. When set, the executor layer in `executeMappedTool`
-   * surfaces a `POWERSHELL_SPAWN_FAILED` diagnostic instead of falling
-   * through to the generic exit-code failure path.
-   */
-  spawnError?: string;
 };
 
 type TrackedVbaManagerOperation = {
@@ -140,6 +110,7 @@ type TrackedVbaManagerOperation = {
 };
 
 type VbaManagerOperationMarker = {
+  operationId?: string;
   accessPid?: number;
   processStartTime?: string;
   /** Issue #1990 — raw per-test progress block written by Run-Tests. */
@@ -155,10 +126,6 @@ const DEFAULT_MARKER_POLL_INTERVAL_MS = 1_000;
  * PID is not attributed yet still reads as live to a detached start.
  */
 const REGISTRY_HEARTBEAT_MS = 30_000;
-
-export type VbaManagerExecutor = (
-  request: VbaManagerExecutionRequest,
-) => Promise<VbaManagerExecutionResult>;
 
 export type VbaSyncAdapterOptions = {
   executor?: VbaManagerExecutor;
@@ -558,6 +525,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     );
     this.modulesAdapter = new VbaModulesAdapter(
       {
+        env: this.env,
         scriptPath: this.scriptPath,
         accessPassword: this.accessPassword,
         cwd: this.cwd,
@@ -618,7 +586,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // the compose layer pure and testable (sync-binary.ts has zero I/O
     // imports); only the adapter bridge here touches Access / PowerShell.
     if (toolName === "sync_binary") {
-      return this.executeSyncBinary(params);
+      return this.executeSyncBinary(params, options);
     }
 
     if (VbaOperationsAdapter.handles(toolName)) {
@@ -631,7 +599,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       return this.formsAdapter.execute(toolName, params);
     }
     if (VbaModulesAdapter.handles(toolName)) {
-      return this.modulesAdapter.execute(toolName, params);
+      return this.modulesAdapter.execute(toolName, params, options?.signal);
     }
 
     return failureResult(createDysflowError("TOOL_NOT_IMPLEMENTED", TOOL_NOT_IMPLEMENTED_MESSAGE));
@@ -663,9 +631,22 @@ export class VbaSyncAdapter implements VbaSyncPort {
    */
   private async executeSyncBinary(
     params: Record<string, unknown>,
+    options?: VbaSyncExecutionOptions,
+  ): Promise<OperationResult<unknown>> {
+    if (needsImportStage(params)) {
+      return this.modulesAdapter.withStagedImports(params, options?.signal, (modules) =>
+        this.runSyncWorkflow(params, modules),
+      );
+    }
+    return this.runSyncWorkflow(params, this.modulesAdapter);
+  }
+
+  private async runSyncWorkflow(
+    params: Record<string, unknown>,
+    modules: VbaModulesAdapter,
   ): Promise<OperationResult<unknown>> {
     const startTime = Date.now();
-    const adapter = this.buildSyncBinaryAdapter();
+    const adapter = this.buildSyncBinaryAdapter(modules);
     const result = await runSyncBinary({
       adapter,
       input: {
@@ -674,7 +655,10 @@ export class VbaSyncAdapter implements VbaSyncPort {
         acknowledgeCodeBehindWins: params.acknowledgeCodeBehindWins === true,
         scope: readScope(params.scope),
         moduleNames: readStringArray(params.moduleNames),
-        directoryPath: stringValue(params.directoryPath),
+        directoryPath:
+          params.directoryPath === undefined
+            ? undefined
+            : (stringValue(params.directoryPath) ?? ""),
         recursive: params.recursive === undefined ? undefined : params.recursive === true,
         includeTests: params.includeTests === undefined ? undefined : params.includeTests === true,
         includeForms: params.includeForms === undefined ? undefined : params.includeForms === true,
@@ -700,6 +684,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
     if ("error" in result) {
       return failureResult(result.error, { durationMs });
     }
+    const failure = stagedSyncFailure(params.transactional, result);
+    if (failure) return failureResult(failure, { durationMs });
     // Issue #1169 — stamp the success envelope with the EFFECTIVE
     // destinationRoot + provenance tag. The orchestrator's own
     // `resolveExecutionTarget` already honors `params.destinationRoot`
@@ -724,18 +710,19 @@ export class VbaSyncAdapter implements VbaSyncPort {
    * Every method forwards to `this.modulesAdapter.execute(...)` so the
    * existing write-gate / preflight / registry tracking applies uniformly.
    */
-  private buildSyncBinaryAdapter(): SyncBinaryAdapterLike {
+  private buildSyncBinaryAdapter(modules: VbaModulesAdapter): SyncBinaryAdapterLike {
     return {
-      runVerify: (verifyParams) => this.runSyncBinaryVerify(verifyParams),
+      resolveDirectoryScope: (directory, input) => modules.resolveSyncDirectory(directory, input),
+      runVerify: (verifyParams) => this.runSyncBinaryVerify(verifyParams, modules),
       runImportModules: (importParams) =>
-        this.modulesAdapter.execute("import_modules", importParams),
-      runExportModules: (exportParams) =>
-        this.modulesAdapter.execute("export_modules", exportParams),
+        modules.execute("import_modules", { ...importParams, transactional: false }),
+      runExportModules: (exportParams) => modules.execute("export_modules", exportParams),
     };
   }
 
   private async runSyncBinaryVerify(
     params: Record<string, unknown>,
+    modules: VbaModulesAdapter,
   ): Promise<
     | { ok: true; summary: SyncVerifySummary }
     | { ok: false; error: import("../../core/contracts/index.js").DysflowError }
@@ -743,7 +730,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // Access and source files may change outside Dysflow between any two calls.
     // Pre- and post-sync evidence must come from a live comparison, never a
     // process-local snapshot keyed only by paths/options (#1817).
-    const verifyResult = await this.modulesAdapter.execute("verify_code", params);
+    const verifyResult = await modules.execute("verify_code", params);
     if (!verifyResult.ok) {
       return { ok: false, error: verifyResult.error };
     }
@@ -777,11 +764,19 @@ export class VbaSyncAdapter implements VbaSyncPort {
     mapping: DirectMapping,
     executionOptions?: MappedToolExecutionOptions,
   ): Promise<OperationResult<unknown>> {
-    const target = await this.resolveExecutionTarget(params);
+    // The port receives the actual write path, but strict context and tracking
+    // must describe the original target rather than its disposable copy.
+    const contextParams = executionOptions?.stagedAccessPath
+      ? { ...params, accessPath: executionOptions.trackedAccessPath }
+      : params;
+    // A caller's run cap must not overwrite the project's per-test budget.
+    const target = await this.resolveExecutionTarget(
+      toolName === "test_vba" ? { ...contextParams, timeoutMs: undefined } : contextParams,
+    );
     if (!target.ok) return target;
-    const strict = this.validateStrictContext(params, target.data);
+    const strict = this.validateStrictContext(contextParams, target.data);
     if (!strict.ok) return strict;
-    const accessPath = target.data.accessPath;
+    const accessPath = executionOptions?.stagedAccessPath ?? target.data.accessPath;
     const destinationRoot = target.data.destinationRoot;
     const password = this.accessPassword;
     const explicitTimeoutMs =
@@ -790,7 +785,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       typeof params.stallTimeoutMs === "number" && params.stallTimeoutMs > 0
         ? params.stallTimeoutMs
         : undefined;
-    const perTestTimeoutMs = explicitStallTimeoutMs ?? explicitTimeoutMs ?? target.data.timeoutMs;
+    const perTestTimeoutMs = explicitStallTimeoutMs ?? target.data.timeoutMs;
     const plannedTestCount = Math.max(1, executionOptions?.testProcedureNames?.length ?? 1);
     const effectiveTimeoutMs =
       explicitTimeoutMs ??
@@ -904,9 +899,12 @@ export class VbaSyncAdapter implements VbaSyncPort {
     // is re-read on an interval until the run ends.
     const progress = new TrackedOperationProgress(executionOptions);
     const stopWatching = this.watchOperationMarker(trackedOperation, progress);
-    let result: VbaManagerExecutionResult;
+    let result: VbaManagerExecutionResult & { stalledTest?: string };
     try {
-      result = await this.executor(trackedRequest);
+      result =
+        toolName === "test_vba"
+          ? await executeTestWithDeadline(this.executor, trackedRequest, progress, perTestTimeoutMs)
+          : await this.executor(trackedRequest);
       // Issue #1294 — Windows PowerShell 5.1 may terminate while its DLR
       // background compiler promotes a hot loop, surfacing CLR exit
       // 0xE0434352 plus OutOfMemoryException before DYSFLOW_RESULT is emitted.
@@ -1064,12 +1062,17 @@ export class VbaSyncAdapter implements VbaSyncPort {
       const lingeringLockFiles = deriveLingeringLockFiles(accessPath);
       return failureResult(
         createDysflowError(
-          "VBA_MANAGER_TIMEOUT",
-          `${toolName} timed out after ${result.durationMs}ms`,
+          result.stalledTest ? "VBA_TEST_STALLED" : "VBA_MANAGER_TIMEOUT",
+          result.stalledTest
+            ? "No test completed within the per-test deadline."
+            : `${toolName} timed out after ${result.durationMs}ms`,
           {
             retryable: true,
-            remediation: VBA_MANAGER_TIMEOUT_REMEDIATION,
+            ...(result.stalledTest ? {} : { remediation: VBA_MANAGER_TIMEOUT_REMEDIATION }),
             details: {
+              ...(result.stalledTest
+                ? { currentTest: result.stalledTest, stallTimeoutMs: perTestTimeoutMs }
+                : {}),
               phase: deriveTimeoutPhase(toolName),
               wasApply:
                 TIMEOUT_WRITE_TOOLS.has(toolName) &&
@@ -1259,6 +1262,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
       "markers",
       `${operationId}.json`,
     );
+    // The launcher exposes a different ID than this inner Access operation.
+    const detachedRunId = toolName === "test_vba" ? this.env[TEST_RUN_OPERATION_ID_ENV] : undefined;
     const record = await this.operationRegistry.create({
       operationId,
       action: "vba",
@@ -1270,6 +1275,7 @@ export class VbaSyncAdapter implements VbaSyncPort {
       status: "starting",
       metadata: {
         toolName,
+        ...(detachedRunId && isValidTestRunOperationId(detachedRunId) ? { detachedRunId } : {}),
         managerAction,
         moduleNames: [...request.moduleNames],
         ...(stagingAccessPath === undefined ? {} : { stagingAccessPath }),
@@ -1293,7 +1299,18 @@ export class VbaSyncAdapter implements VbaSyncPort {
     progress?: TrackedOperationProgress,
   ): Promise<RunOwnedAccessReapResult | undefined> {
     if (operation === undefined || this.operationRegistry === undefined) return undefined;
-    const marker = await readVbaManagerOperationMarker(operation.operationFile);
+    let marker = await readVbaManagerOperationMarker(operation.operationFile);
+    // Cancellation may remove the final marker. Only fall back to a complete
+    // identity observed together for this operation. The reap still verifies
+    // the live process name and start time before any termination.
+    if (
+      update.status === "timed_out" &&
+      marker.accessPid === undefined &&
+      (marker.operationId === undefined || marker.operationId === operation.operationId) &&
+      progress?.observedOwner
+    ) {
+      marker = { ...marker, ...progress.observedOwner };
+    }
     // Issue #1990 — the last marker may hold tests the poll had not seen yet.
     progress?.observe(marker.progress);
     const reap = await this.reapRunOwnedAccess(marker);
@@ -1389,6 +1406,12 @@ export class VbaSyncAdapter implements VbaSyncPort {
     let lastWriteMs = Date.now();
     const poll = async (): Promise<void> => {
       const marker = await readVbaManagerOperationMarker(operation.operationFile);
+      if (operation.record.metadata.toolName === "test_vba" && marker.accessPid !== undefined) {
+        progress.observedOwner =
+          marker.operationId === operation.operationId && marker.processStartTime
+            ? { accessPid: marker.accessPid, processStartTime: marker.processStartTime }
+            : undefined;
+      }
       const progressChanged = progress.observe(marker.progress);
       const pidChanged = marker.accessPid !== undefined && marker.accessPid !== recordedPid;
       if (stopped) return;
@@ -2085,7 +2108,12 @@ function parseVbaManagerOperationMarker(raw: string): VbaManagerOperationMarker 
     if (!isRecord(parsed)) return {};
     const accessPid = typeof parsed.accessPid === "number" ? parsed.accessPid : undefined;
     const processStartTime = stringValue(parsed.processStartTime);
-    return { accessPid, processStartTime, progress: parsed.progress };
+    return {
+      operationId: stringValue(parsed.operationId),
+      accessPid,
+      processStartTime,
+      progress: parsed.progress,
+    };
   } catch (err) {
     logSwallowedIoError("vba-sync-adapter:operation-marker-parse", err);
     return {};
@@ -2098,6 +2126,8 @@ function parseVbaManagerOperationMarker(raw: string): VbaManagerOperationMarker 
  */
 class TrackedOperationProgress {
   latest: TestVbaProgress | undefined;
+  observedOwner: { accessPid: number; processStartTime: string } | undefined;
+  onTestChange: ((progress: TestVbaProgress) => void) | undefined;
   private notified = 0;
 
   constructor(private readonly options: MappedToolExecutionOptions | undefined) {}
@@ -2108,6 +2138,9 @@ class TrackedOperationProgress {
     if (next === undefined) return false;
     const previous = this.latest;
     this.latest = next;
+    if (previous?.phase !== next.phase || previous?.completed !== next.completed) {
+      this.onTestChange?.(next);
+    }
     const onProgress = this.options?.onProgress;
     for (const notification of pendingTestVbaNotifications(next, this.notified)) {
       try {
@@ -2124,6 +2157,64 @@ class TrackedOperationProgress {
       previous.results.length !== next.results.length ||
       previous.currentTest !== next.currentTest
     );
+  }
+}
+
+/** Bound a blocked test even if the worker never acknowledges cancellation. */
+async function executeTestWithDeadline(
+  executor: VbaManagerExecutor,
+  request: VbaManagerExecutionRequest,
+  progress: TrackedOperationProgress,
+  stallTimeoutMs: number,
+): Promise<VbaManagerExecutionResult & { stalledTest?: string }> {
+  const started = Date.now();
+  const controller = new AbortController();
+  const signal = request.signal
+    ? AbortSignal.any([request.signal, controller.signal])
+    : controller.signal;
+  let stallTimer: NodeJS.Timeout | undefined;
+  let runTimer: NodeJS.Timeout | undefined;
+  let grace: NodeJS.Timeout | undefined;
+  let termination: (VbaManagerExecutionResult & { stalledTest?: string }) | undefined;
+  const fallback = new Promise<VbaManagerExecutionResult>((resolve) => {
+    const expire = (stalledTest?: string) => {
+      if (termination) return;
+      const cancelled = request.signal?.aborted === true;
+      const failure = {
+        exitCode: null,
+        stdout: "",
+        stderr: "",
+        durationMs: Date.now() - started,
+        timedOut: !cancelled,
+        aborted: cancelled,
+        ...(!cancelled && stalledTest ? { stalledTest } : {}),
+      };
+      termination = failure;
+      // Give a cooperative worker a chance to close its pipes. Never let a
+      // blocked executor own the only route to operation finalization.
+      grace = setTimeout(() => resolve(failure), 750);
+      controller.abort();
+    };
+    progress.onTestChange = (next) => {
+      clearTimeout(stallTimer);
+      const name = next.currentTest;
+      if (next.phase === "running_tests" && name && !termination) {
+        stallTimer = setTimeout(() => expire(name), stallTimeoutMs);
+      }
+    };
+    runTimer = setTimeout(() => expire(), request.timeoutMs);
+  });
+  try {
+    const result = await Promise.race([executor({ ...request, signal }), fallback]);
+    return termination ?? result;
+  } catch (error) {
+    if (termination) return termination;
+    throw error;
+  } finally {
+    clearTimeout(runTimer);
+    clearTimeout(stallTimer);
+    clearTimeout(grace);
+    progress.onTestChange = undefined;
   }
 }
 

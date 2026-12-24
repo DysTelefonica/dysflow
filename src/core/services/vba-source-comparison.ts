@@ -382,6 +382,7 @@ export async function compareSourceAgainstBinary(
     const requestedModules = stringArray(params.moduleNames);
     if (requestedModules.length > 0) {
       const chunkRun = await runChunkedVerify({
+        compareChunk: compareSourceAgainstBinary,
         params,
         ctx,
         fileSystem,
@@ -957,9 +958,19 @@ export async function compareVbaSourceTrees(
   // Merged into the returned `warnings[]` so callers see them alongside any
   // export-phase warnings from the runner.
   const collectorWarnings: ExportWarning[] = [];
+  // Keep the text that established a selected identity only for this comparison.
+  // Separate maps prevent a path shared by the two roots from masking a change.
+  const sourceTextByPath = new Map<string, string>();
+  const binaryTextByPath = new Map<string, string>();
   const [sourceFiles, binaryFiles] = unifyDocumentIdentities(
-    await collectVbaSourceFiles(sourceRoot, moduleFilter, fileSystem),
-    await collectVbaSourceFiles(binaryExportRoot, moduleFilter, fileSystem),
+    await discoverVbaSourceFiles(sourceRoot, moduleFilter, fileSystem, false, sourceTextByPath),
+    await discoverVbaSourceFiles(
+      binaryExportRoot,
+      moduleFilter,
+      fileSystem,
+      false,
+      binaryTextByPath,
+    ),
     collectorWarnings,
   );
   const sourceByKey = buildFileIndex(sourceFiles, collectorWarnings);
@@ -987,8 +998,8 @@ export async function compareVbaSourceTrees(
     }
 
     const [sourceText, binaryText] = await Promise.all([
-      fileSystem.readFile(sourceFile.path, "utf8"),
-      fileSystem.readFile(binaryFile.path, "utf8"),
+      sourceTextByPath.get(sourceFile.path) ?? fileSystem.readFile(sourceFile.path, "utf8"),
+      binaryTextByPath.get(binaryFile.path) ?? fileSystem.readFile(binaryFile.path, "utf8"),
     ]);
     const entry = toComparisonEntry(sourceFile, binaryFile);
 
@@ -1497,14 +1508,28 @@ export async function collectVbaSourceFiles(
   root: string,
   moduleFilter: ReadonlySet<string>,
   fileSystem: ComparisonFileSystemPort,
+  requireComplete = false,
 ): Promise<VbaSourceComparisonFile[]> {
+  return discoverVbaSourceFiles(root, moduleFilter, fileSystem, requireComplete);
+}
+
+async function discoverVbaSourceFiles(
+  root: string,
+  moduleFilter: ReadonlySet<string>,
+  fileSystem: ComparisonFileSystemPort,
+  requireComplete: boolean,
+  selectedText?: Map<string, string>,
+): Promise<VbaSourceComparisonFile[]> {
+  // Bound retained code per tree, including duplicate identities. Oversized files
+  // and exhaustive scans keep the existing read-on-comparison behavior.
+  let remainingCharacters = 512 * 1024;
   const files: VbaSourceComparisonFile[] = [];
   async function visit(directory: string): Promise<void> {
     let entries: readonly ComparisonFileSystemEntry[];
     try {
       entries = await fileSystem.readdir(directory);
     } catch (err) {
-      if (isMissingPathError(err)) {
+      if (!requireComplete && isMissingPathError(err)) {
         entries = [];
       } else {
         // Non-ENOENT readdir failures (EACCES, EPERM, EBUSY, EMFILE, …) are
@@ -1532,7 +1557,13 @@ export async function collectVbaSourceFiles(
       const fileType = vbaSourceFileType(entry.name);
       if (fileType === undefined) continue;
       const documentPrefix = documentPrefixForFile(root, directory, fileType);
-      const vbaName = await resolveVbaModuleName(fileSystem, path, fileType, entry.name);
+      const { vbaName, text } = await resolveVbaModuleName(
+        fileSystem,
+        path,
+        fileType,
+        entry.name,
+        requireComplete,
+      );
       // A form/report document is two files named alike (`frmX.form.txt`,
       // `frmX.cls`) while the `.cls` says `VB_Name = "Form_frmX"`. Both files
       // carry the file name as the module name, so bulk lists and sync plans
@@ -1554,6 +1585,15 @@ export async function collectVbaSourceFiles(
         ].some((name) => moduleFilter.has(name.toLowerCase()))
       ) {
         continue;
+      }
+      if (
+        selectedText &&
+        moduleFilter.size &&
+        text !== undefined &&
+        text.length <= remainingCharacters
+      ) {
+        selectedText.set(path, text);
+        remainingCharacters -= text.length;
       }
       const identityKey = buildArtifactIdentityKey(
         familyForFileType(fileType),
@@ -1737,20 +1777,22 @@ async function resolveVbaModuleName(
   path: string,
   fileType: string,
   fileName: string,
-): Promise<string> {
+  requireComplete = false,
+): Promise<{ vbaName: string; text?: string }> {
   const filenameDerived = moduleNameFromVbaFile(fileName);
   if (fileType !== "bas" && fileType !== "cls" && fileType !== "frm") {
-    return filenameDerived;
+    return { vbaName: filenameDerived };
   }
   try {
     const text = await fileSystem.readFile(path, "utf8");
     const vbName = parseAttributeVbName(text);
-    if (vbName !== null && vbName.length > 0) return vbName;
-  } catch {
+    return { vbaName: vbName || filenameDerived, text };
+  } catch (error) {
+    if (requireComplete) throw error;
     // Read failure during VB_Name parsing is non-fatal: fall back to the
     // filename-derived name so the collector still emits a usable entry.
   }
-  return filenameDerived;
+  return { vbaName: filenameDerived };
 }
 
 function moduleNameFromVbaFile(fileName: string): string {

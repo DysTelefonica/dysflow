@@ -1,30 +1,23 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
-  type AccessQueryRequest,
   type AccessVbaRequest,
   createDysflowError,
   failureResult,
   type OperationResult,
   successResult,
   TEST_RUN_ALREADY_ACTIVE,
-  type VbaSyncPort,
 } from "../../core/contracts/index.js";
 import {
   buildQueryReadRequest,
   buildWriteFixtureRequest,
 } from "../../core/mapping/access-query-request-mapper.js";
-import type { AccessCleanupResult } from "../../core/operations/access-operation-cleanup.js";
 import {
   type AccessOperationListEntry,
-  type AccessOperationRegistry,
   type AccessOperationRegistryHealth,
   listRecentAccessOperations,
   resolveAccessOperationRegistry,
 } from "../../core/operations/access-operation-registry.js";
-import type { AccessDiagnosticsResult } from "../../core/services/diagnostics-service.js";
-import type { AccessQueryResult } from "../../core/services/query-service.js";
-import type { AccessVbaResult } from "../../core/services/vba-service.js";
 import { sanitizeMcpErrorMessage } from "../../core/utils/sanitize-error.js";
 import {
   CLEANUP_SCHEMA,
@@ -36,35 +29,14 @@ import {
   validateInput,
 } from "../../shared/validation/index.js";
 import { loadDysflowConfigAsync } from "../config/dysflow-config-node.js";
+import type { DysflowHttpServices } from "./http-service-types.js";
 import { createHttpServices } from "./http-services-factory.js";
 
 export const DEFAULT_HTTP_HOST = "127.0.0.1";
 export const DEFAULT_HTTP_PORT = 17_321;
 export const DEFAULT_HTTP_MAX_BODY_BYTES = 1024 * 1024;
 
-export type DysflowHttpServices = {
-  diagnosticsService: {
-    run(request?: {
-      includeEnvironment?: boolean;
-    }): Promise<OperationResult<AccessDiagnosticsResult>>;
-  };
-  queryService: {
-    execute(request: AccessQueryRequest): Promise<OperationResult<AccessQueryResult>>;
-  };
-  vbaService: {
-    execute(request: AccessVbaRequest): Promise<OperationResult<AccessVbaResult>>;
-  };
-  operationRegistry?: AccessOperationRegistry;
-  cleanupService?: {
-    cleanup(request: {
-      operationId: string;
-      accessPath: string;
-      force?: boolean;
-    }): Promise<OperationResult<AccessCleanupResult>>;
-  };
-  /** VBA sync tools used after the HTTP route's network-surface gates. */
-  vbaSyncToolService?: VbaSyncPort;
-};
+export type { DysflowHttpServices };
 
 export type StartDysflowHttpServerOptions = {
   host?: string;

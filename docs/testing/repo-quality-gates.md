@@ -26,21 +26,29 @@ Owner: repo-engineering-hardening
 
 ## CI and release authority
 
-Every pull request and every push to `main` runs one job, `CI`, in
-`.github/workflows/ci.yml` on a hosted Linux runner: `pnpm lint`,
-`pnpm build`, `pnpm mcp:context-budget` (shrink-only budget of the advertised
-MCP surface), and `pnpm test`. `CI` is the single required status check on
-`main`. No Windows, Access, or documentation-quality job runs per change.
+Every pull request and push to `main` runs two hosted jobs in
+[`ci.yml`](../../.github/workflows/ci.yml) with Node 26 and a frozen pnpm install:
+
+- Linux: `pnpm lint`, `pnpm build`, `pnpm mcp:context-budget` (shrink-only
+  budget of the advertised MCP surface), then `pnpm coverage`. This replaces
+  the separate `pnpm test` step, not the unit suite.
+- Windows: `pnpm build` for the CLI transport tests, then `pnpm test:ps1`
+  with PowerShell Core and Pester 5.7.1 or later. No Access installation,
+  production runtime or database credentials are required.
+
+The required check `CI` aggregates both results. Only two successes pass;
+a failed, skipped or cancelled dependency cannot produce a passing check.
 
 Pull requests prove adapter-level contracts through the in-process MCP protocol
 E2E tests listed in `UNIT_E2E_TESTS` (`test/e2e-suite-authority.ts`), which run
-inside `pnpm test`.
+inside both `pnpm test` and `pnpm coverage`.
 
 The Access E2E battery runs automatically only when a release tag is pushed.
 `.github/workflows/release.yml` repeats lint, build, and test in its
 `quality-authority` job and runs `pnpm test:e2e:mcp:release` in its
 `e2e-validation` job on the self-hosted `dysflow-e2e` runner. The GitHub Release
-is published only after both succeed.
+requires successful quality checks and either successful E2E validation or
+a verified receipt from `release-e2e-authority.yml` for the skipped E2E job.
 
 The `e2e-validation` job uses pre-staged fixture copies, `ACCESS_VBA_PASSWORD`, and a
 repository-local `test-runtime`; it never falls back to the production runtime.
@@ -52,7 +60,7 @@ On demand, the same battery runs through the manual workflow
 `workflow_dispatch` only) on any branch, and is never a required check.
 
 It builds from source and records the #1918 COM shutdown trace and Access crash
-events by default. It can also run the real-Access Vitest suite.
+events by default. It can also run the nightly Access Vitest subset.
 
 CodeQL runs weekly and on `workflow_dispatch` (`.github/workflows/codeql.yml`),
 not on pull requests.
@@ -72,11 +80,12 @@ exactly once; `test/quality-gates/e2e-suite-authority.test.ts` pins that.
 - `E2E_EXEMPTIONS` — the manual template-clone benchmark, which needs a
   gitignored fixture.
 
-`pnpm test:integration` runs both Windows subsets on a Windows host.
-
-No workflow schedules the Windows or real-Access suites. Run them by hand, or
-through the manual workflow, when a change touches Access COM, PowerShell, or
-form import paths.
+**Gap (#2089, A18):** no workflow runs the full `pnpm test:integration`
+selection in `vitest.integration.config.ts`. The manual subset is not a
+substitute. Use an isolated Windows host with Access COM, PowerShell,
+Node 26, pinned dependencies, a built test runtime, disposable fixtures,
+an authorized `ACCESS_VBA_PASSWORD` and sandbox backend links. Never point
+these tests at production data or the installed runtime.
 
 ## Coverage thresholds
 
@@ -93,17 +102,16 @@ Thresholds are set at measured baseline minus a safety margin (ADR-6). Current f
 | functions  | 85%     |
 | lines      | 84%     |
 
-> **Coverage runs locally (`pnpm coverage`), not in CI.** Vitest uses two independent concurrency
+> **Coverage runs on Linux in CI and locally with `pnpm coverage`.** Vitest uses two independent concurrency
 > controls: `maxWorkers: 1` serializes test execution for Windows spawn stability, while
 > `coverage.processingConcurrency: 1` serializes V8 coverage-result processing so the result does
 > not depend on host CPU availability. Measure on Windows, the platform that hosts Microsoft
 > Access and PowerShell in production.
 
-The branch floor keeps its historical 80% value. Port-level coverage for the telemetry-evidence
-CLI raises the deterministic Windows measurement from 80.55% to 80.97%.
-
-That leaves approximately 0.9 percentage points of measured margin; it does not claim
-headroom comparable to the deliberately broader floors on the other metrics.
+Windows baseline at `80921ac4` (#2089, A28): the unfiltered V8 run passed
+659 files (6,942 tests passed, one skipped, one todo). Statements: 90.49%;
+branches: 82.71%; functions: 94.21%; lines: 93.04%. These are measurements,
+not thresholds. Platform-specific tests can change the Linux result.
 
 > Raise thresholds only after sustained coverage improvements.
 
@@ -135,6 +143,8 @@ reorganization) and violate the [testing philosophy](./testing-philosophy.md) no
 
 **Gate**: run `pnpm test:ps1` when Pester coverage for PowerShell contracts changes.
 
-No workflow runs Pester; run `pnpm test:ps1` locally with Pester **5.7.1**.
+To reproduce the Windows CI job locally, run `pnpm build` and then
+`pnpm test:ps1` with Pester **5.7.1** or later. The guarded entry point
+exits nonzero unless Pester reports `Passed`.
 
 Call out skipped Pester execution with an explicit reason, such as no `pwsh` on the host.

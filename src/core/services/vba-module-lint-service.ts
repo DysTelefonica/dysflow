@@ -1,3 +1,8 @@
+import {
+  collectDeclaration,
+  parseParameter,
+  type VbaParameter,
+} from "./vba-declaration-primitives.js";
 import { ERROR_PROPAGATION_RULES, lintErrorPropagation } from "./vba-error-propagation-lint.js";
 import { listVbaProcedures } from "./vba-procedure-service.js";
 
@@ -104,12 +109,6 @@ export interface VbaModuleLintRequest {
 }
 
 const LINT_SUPPRESSED_DIAGNOSTIC_CODE = "LINT_SUPPRESSED";
-
-interface VbaParameter {
-  name: string;
-  type: string | undefined;
-  optional: boolean;
-}
 
 interface VbaProcedureSignature {
   name: string;
@@ -940,16 +939,6 @@ function buildProcedureSignatures(
   return signatures;
 }
 
-function collectDeclaration(lines: readonly string[], startLine: number): string {
-  const parts: string[] = [];
-  for (let i = startLine - 1; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    parts.push(line.trim().replace(/_$/, ""));
-    if (!line.trimEnd().endsWith("_")) break;
-  }
-  return parts.join(" ");
-}
-
 function parseParameters(declaration: string): VbaParameter[] {
   const open = declaration.indexOf("(");
   const close = declaration.lastIndexOf(")");
@@ -957,16 +946,6 @@ function parseParameters(declaration: string): VbaParameter[] {
   const raw = declaration.slice(open + 1, close).trim();
   if (raw.length === 0) return [];
   return splitArguments(raw).map((part) => parseParameter(part.trim()));
-}
-
-function parseParameter(raw: string): VbaParameter {
-  const cleaned = raw.replace(/\b(ByVal|ByRef|ParamArray)\b/gi, "").trim();
-  const optional = /\bOptional\b/i.test(raw);
-  const withoutOptional = cleaned.replace(/\bOptional\b/gi, "").trim();
-  const match = withoutOptional.match(
-    /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\([^)]*\))?(?:\s+As\s+([A-Za-z_][A-Za-z0-9_]*))?/i,
-  );
-  return { name: match?.[1] ?? withoutOptional, type: match?.[2], optional };
 }
 
 function extractConservativeCall(

@@ -1,5 +1,8 @@
+import {
+  type DoctorCategoryCheck,
+  doctorCheckMetadata,
+} from "../../../../core/contracts/doctor-check-metadata.js";
 import { COMMIT_FLAG_REGISTRY } from "../../../../core/runtime/commit-flag-registry.js";
-import { type DoctorCategoryCheck, doctorCheckMetadata } from "./types.js";
 
 /**
  * Single-module tools whose param is `moduleName` while the introspection

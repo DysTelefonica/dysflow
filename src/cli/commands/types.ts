@@ -1,17 +1,24 @@
+import type {
+  StartDysflowHttpServerOptions,
+  StartedDysflowHttpServer,
+} from "../../adapters/http/server.js";
 import type { StdioServerOptions } from "../../adapters/mcp/stdio.js";
 import type { DysflowMcpTool } from "../../adapters/mcp/tools.js";
 import type { DysflowConfig } from "../../core/config/dysflow-config.js";
+import type { DoctorCategoryCheck } from "../../core/contracts/doctor-check-metadata.js";
 import type { OperationResult } from "../../core/contracts/index.js";
 import type { AccessDiagnosticsResult } from "../../core/services/diagnostics-service.js";
 import type { AccessQueryService } from "../../core/services/query-service.js";
 import type { RunnerProcessProbe } from "../../core/test-runs/test-run-ports.js";
 import type { SupplementDriftDiagnostic } from "./codegraph-supplement-drift-check.js";
-import type { DoctorCategoryCheck } from "./doctor/checks/types.js";
 import type { PiPackageCommandRunner } from "./install/pi-package-manager.js";
 import type { SkillDoctorStatus } from "./install/skills-installer.js";
 import type { AgentName } from "./install-utils.js";
 import type { McpWiringCheck } from "./opencode-mcp-wiring.js";
-import type { StartHttpAdapter } from "./serve.js";
+
+export type StartHttpAdapter = (
+  options: StartDysflowHttpServerOptions,
+) => Promise<Omit<StartedDysflowHttpServer, "server">>;
 
 export type CliResult = {
   exitCode: number;

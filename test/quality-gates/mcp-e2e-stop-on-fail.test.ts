@@ -26,12 +26,16 @@
 
 // @ts-nocheck — the imported `record` helper has no .d.mts yet; the
 // runtime contract is exercised by vitest and pinned by these tests.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isPidOrDescendantAlive,
   record,
   resetDescendantWalkDiagnostics,
 } from "../../E2E_testing/_helpers/mcp-e2e-record.mjs";
+
+// The optional diagnostic snapshot is a separate process from the liveness probe.
+const processTable = vi.hoisted(() => vi.fn(() => ({ status: 0, stdout: "[]", stderr: "" })));
+vi.mock("node:child_process", () => ({ spawnSync: processTable }));
 
 interface FakeOptions {
   childPid?: number;
@@ -242,7 +246,12 @@ describe("mcp-e2e record() — extracted helper exercises the real driver", () =
   });
 
   it("H7b — child lingers after the tool: throws UNSAFE-STOP and leaves PID in suiteOwnPids", async () => {
-    const { ctx, rows, suiteOwnPids } = makeCtx({
+    processTable.mockReturnValueOnce({
+      status: 0,
+      stdout: '[{"CommandLine":"private-sentinel\ntruncated"}]',
+      stderr: "",
+    });
+    const { ctx, rows, suiteOwnPids, processObj, errors, logs } = makeCtx({
       harness: { childPid: 9999, isError: false, timedOut: false, text: "ok" },
       childAlive: true,
     });
@@ -259,9 +268,37 @@ describe("mcp-e2e record() — extracted helper exercises the real driver", () =
     // The child lingered, so the zombie-check row must be FAIL and the
     // PID must remain in the watchlist (the next preflight will retry).
     expect(suiteOwnPids.has(9999)).toBe(true);
+    expect(processObj.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("process-table-unavailable");
+    expect([...errors, ...logs].join("\n")).not.toContain("private-sentinel");
     expect(rows[1]?.tool).toBe("list_access_operations:zombie-check");
     expect(rows[1]?.pass).toBe(false);
   });
+
+  it.each(["ENOENT", "ETIMEDOUT"])(
+    "keeps the snapshot error code %s on UNSAFE-STOP",
+    async (code) => {
+      processTable.mockReturnValueOnce({
+        status: null,
+        error: Object.assign(new Error("private-sentinel"), { code }),
+        stderr: "private-sentinel",
+      });
+      const { ctx, rows, suiteOwnPids, processObj, errors, logs } = makeCtx({
+        harness: { childPid: 9999, text: "ok" },
+        childAlive: true,
+      });
+
+      await expect(
+        record(ctx, { area: "operations", tool: "list_access_operations" }),
+      ).rejects.toThrow(/UNSAFE-STOP/);
+
+      expect(processObj.exitCode).toBe(1);
+      expect(suiteOwnPids.has(9999)).toBe(true);
+      expect(rows[1]).toMatchObject({ tool: "list_access_operations:zombie-check", pass: false });
+      expect([...errors, ...logs].join("\n")).not.toContain("private-sentinel");
+      expect(logs.join("\n")).toContain(`process-table-unavailable status=null error=${code}`);
+    },
+  );
 
   // #1899 (run 40286564767): the call's wrapper exited and Windows handed its PID to a later
   // process, so `kill(pid, 0)` kept answering for the whole sampling window. Only the process
@@ -296,12 +333,14 @@ describe("mcp-e2e record() — extracted helper exercises the real driver", () =
     });
 
     it("still stops when the answering PID is the call's own child", async () => {
-      const { ctx, rows } = identityAwareCtx(spawnedAtMs - 10);
+      const { ctx, rows, processObj, logs } = identityAwareCtx(spawnedAtMs - 10);
 
       await expect(
         record(ctx, { area: "operations", tool: "list_access_operations" }),
       ).rejects.toThrow(/UNSAFE-STOP/);
       expect(rows[1]?.pass).toBe(false);
+      expect(processObj.exitCode).toBe(1);
+      expect(logs.join("\n")).toContain(`childPid=${process.pid} rows=0`);
     }, 15_000);
   });
 

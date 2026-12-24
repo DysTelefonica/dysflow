@@ -37,7 +37,11 @@
 
 import type { DysflowError, OperationResult } from "../../core/contracts/index.js";
 import { createDysflowError } from "../../core/contracts/index.js";
+import { chunkArray } from "../../core/services/import-modules-bulk.js";
+import { stagedImportFailure, willApplySync } from "../../core/services/sync-import-policy.js";
 import { BASE_RESOLVED_DETAIL } from "../../core/services/vba-verify-base.js";
+
+export { stagedImportIncomplete } from "../../core/services/sync-import-policy.js";
 
 // ─── Public types ───────────────────────────────────────────────────────────
 
@@ -128,6 +132,10 @@ export type SyncBinaryChunkParams = {
  * "export_modules", ...)`. Tests inject fakes.
  */
 export interface SyncBinaryAdapterLike {
+  resolveDirectoryScope?(
+    directory: string,
+    input: SyncBinaryInput,
+  ): Promise<OperationResult<{ names: string[]; destinationRoot: string }>>;
   runVerify(params: Record<string, unknown>): Promise<SyncBinaryVerifyOutcome>;
   runImportModules(params: SyncBinaryChunkParams): Promise<OperationResult<unknown>>;
   runExportModules(params: SyncBinaryChunkParams): Promise<OperationResult<unknown>>;
@@ -261,16 +269,6 @@ function effectiveBatchSize(input: SyncBinaryInput): number {
   if (raw < 1) return 1;
   if (raw > 200) return 200;
   return Math.floor(raw);
-}
-
-/** Slice an array into chunks of `size` (last chunk may be shorter). */
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  if (items.length === 0) return [];
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
-  }
-  return out;
 }
 
 /** Resolve the effective direction (defaults to 'both'). */
@@ -525,26 +523,51 @@ export async function runSyncBinary(args: {
   // Derive mutation and the reported mode from one decision. `apply:true`
   // is the only commit signal, while an explicit `dryRun:true` remains a
   // defensive veto. Omitted or false `apply` therefore stays fail-closed.
-  const willExecute = input.apply === true && input.dryRun !== true;
+  const willExecute = willApplySync(input);
   const isDryRun = !willExecute;
 
   const forward: Record<string, unknown> = { ...(input.forward ?? {}) };
   if (input.acknowledgeCodeBehindWins === true) forward.acknowledgeCodeBehindWins = true;
-  const focusedModuleNames =
+  let focusedModuleNames =
     input.moduleNames !== undefined && input.moduleNames.length > 0
       ? [...input.moduleNames]
       : undefined;
+  if (input.directoryPath !== undefined) {
+    if (!input.directoryPath.trim() || focusedModuleNames || !adapter.resolveDirectoryScope) {
+      return {
+        ok: false,
+        dryRun: isDryRun,
+        error: createDysflowError(
+          "INVALID_INPUT",
+          "Provide a readable directoryPath without explicit moduleNames.",
+        ),
+      };
+    }
+    const selection = await adapter.resolveDirectoryScope(input.directoryPath, input);
+    if (!selection.ok) return { ok: false, dryRun: isDryRun, error: selection.error };
+    if (!selection.data.names.length)
+      return {
+        ok: false,
+        dryRun: isDryRun,
+        error: createDysflowError(
+          "INVALID_INPUT",
+          "directoryPath selected no modules. Check the directory and inclusion filters.",
+        ),
+      };
+    focusedModuleNames = selection.data.names;
+    // Export isolation changes accessPath; don't let re-resolution pick a
+    // different source root when the original was provided by configuration.
+    forward.destinationRoot = selection.data.destinationRoot;
+    scope.moduleNamesOnly = true;
+  }
 
   // Step 1: pre-verify
-  const preOutcome = await adapter.runVerify({
+  const verifyParams = {
     ...forward,
     ...(focusedModuleNames !== undefined ? { moduleNames: focusedModuleNames } : {}),
-    ...(input.directoryPath !== undefined ? { directoryPath: input.directoryPath } : {}),
-    ...(input.recursive !== undefined ? { recursive: input.recursive } : {}),
-    ...(input.includeTests !== undefined ? { includeTests: input.includeTests } : {}),
-    ...(input.includeForms !== undefined ? { includeForms: input.includeForms } : {}),
     ...(input.strict !== undefined ? { strict: input.strict } : {}),
-  });
+  };
+  const preOutcome = await adapter.runVerify(verifyParams);
   if (!preOutcome.ok) {
     return { ok: false, dryRun: isDryRun, error: preOutcome.error };
   }
@@ -561,6 +584,16 @@ export async function runSyncBinary(args: {
     scope,
     acceptBothChanged: input.acceptBothChanged,
   });
+  if (willExecute && forward.transactional === true && plan.toExport.length) {
+    return {
+      ok: false,
+      dryRun: false,
+      error: createDysflowError(
+        "INVALID_INPUT",
+        "Transactional sync cannot atomically publish exported source files. Preview and separate the export before applying imports.",
+      ),
+    };
+  }
 
   // Step 3: execute (only when willExecute AND there is something to dispatch)
   let execution: SyncBinaryExecution | null = null;
@@ -569,8 +602,8 @@ export async function runSyncBinary(args: {
     let lastImport: OperationResult<unknown> | null = null;
     let lastExport: OperationResult<unknown> | null = null;
     let chunksExecuted = 0;
-    const importChunks = chunk(plan.toImport, batchSize);
-    const exportChunks = chunk(plan.toExport, batchSize);
+    const importChunks = chunkArray(plan.toImport, batchSize);
+    const exportChunks = chunkArray(plan.toExport, batchSize);
 
     // For direction:'src-to-binary' we skip exportChunks; for
     // 'binary-to-src' we skip importChunks; for 'both' we run both.
@@ -581,6 +614,7 @@ export async function runSyncBinary(args: {
     // shape stays narrow and TypeScript can verify the field accesses.
     const dataOf = (r: OperationResult<unknown> | null): unknown => (r?.ok ? r.data : null);
     const startedAtMs = startedAt.getTime();
+    let failedImport: DysflowError | undefined;
 
     if (runImport) {
       for (const names of importChunks) {
@@ -600,6 +634,11 @@ export async function runSyncBinary(args: {
         };
         const result = await adapter.runImportModules(params);
         lastImport = result;
+        if (forward.transactional === true) {
+          failedImport ??= stagedImportFailure(result);
+          if (failedImport && onChunkError === "abort")
+            return { ok: false, dryRun: false, error: failedImport };
+        }
         if (!result.ok) {
           if (onChunkError === "abort") {
             const finishedAt = new Date();
@@ -620,6 +659,7 @@ export async function runSyncBinary(args: {
         }
       }
     }
+    if (failedImport) return { ok: false, dryRun: false, error: failedImport };
     if (runExport) {
       for (const names of exportChunks) {
         chunksExecuted += 1;
@@ -708,15 +748,7 @@ export async function runSyncBinary(args: {
   // already has preSync and the plan)
   let postSync: SyncVerifySummary | null = null;
   if (willExecute) {
-    const postOutcome = await adapter.runVerify({
-      ...forward,
-      ...(focusedModuleNames !== undefined ? { moduleNames: focusedModuleNames } : {}),
-      ...(input.directoryPath !== undefined ? { directoryPath: input.directoryPath } : {}),
-      ...(input.recursive !== undefined ? { recursive: input.recursive } : {}),
-      ...(input.includeTests !== undefined ? { includeTests: input.includeTests } : {}),
-      ...(input.includeForms !== undefined ? { includeForms: input.includeForms } : {}),
-      ...(input.strict !== undefined ? { strict: input.strict } : {}),
-    });
+    const postOutcome = await adapter.runVerify(verifyParams);
     if (!postOutcome.ok) {
       return { ok: false, dryRun: false, error: postOutcome.error };
     }

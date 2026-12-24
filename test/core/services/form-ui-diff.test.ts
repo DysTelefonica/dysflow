@@ -334,6 +334,25 @@ describe("diffFormPreview — combined diffs", () => {
 // ---------------------------------------------------------------------------
 
 describe("diffFormPreview — ASCII markers", () => {
+  it("bounds a removed marker to the grid and escapes its name in SVG", () => {
+    const after = deepCloneIR(IR);
+    after.root.children = [{ blockType: "Detail", entries: [], children: [] }];
+    const before = deepCloneIR(after);
+    addControl(before, "Label", `A&B <"C">'s`, {
+      left: 12000,
+      top: 8000,
+      width: 1000,
+      height: 400,
+    });
+    const { ascii, svg } = diffFormPreview(before, after, {
+      render: { ascii: { cellWidth: 3, cellHeight: 3 } },
+    });
+    expect(ascii.slice(-3)).toEqual(["+-+", "|-|", "+-+"]);
+    expect(svg).toContain(
+      'data-control="A&amp;B &lt;&quot;C&quot;&gt;&apos;s" data-diff="removed"',
+    );
+  });
+
   it("emits '+' in the cell grid for added controls", () => {
     const after = deepCloneIR(IR);
     addControl(after, "CommandButton", "cmdNew", {

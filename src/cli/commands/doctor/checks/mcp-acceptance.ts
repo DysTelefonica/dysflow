@@ -12,8 +12,11 @@ import type {
 } from "../../../../adapters/mcp/result-translation.js";
 import { startWithSdkServer } from "../../../../adapters/mcp/stdio.js";
 import { createDysflowMcpTools } from "../../../../adapters/mcp/tools.js";
+import {
+  type DoctorCategoryCheck,
+  doctorCheckMetadata,
+} from "../../../../core/contracts/doctor-check-metadata.js";
 import { successResult } from "../../../../core/contracts/index.js";
-import { type DoctorCategoryCheck, doctorCheckMetadata } from "./types.js";
 
 export type McpAcceptanceProbeResult =
   | { status: "pass"; message: string }

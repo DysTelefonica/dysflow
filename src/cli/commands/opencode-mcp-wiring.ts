@@ -14,7 +14,7 @@ import type {
   DiagnosticCategory,
   ReasonCode,
 } from "../../core/contracts/diagnostic-check.js";
-import { doctorCheckMetadata } from "./doctor/checks/types.js";
+import { doctorCheckMetadata } from "../../core/contracts/doctor-check-metadata.js";
 
 /** Subset of an OpenCode config relevant to MCP wiring. */
 type OpencodeConfig = {

@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { type DoctorCategoryCheck, doctorCheckMetadata } from "./types.js";
+import {
+  type DoctorCategoryCheck,
+  doctorCheckMetadata,
+} from "../../../../core/contracts/doctor-check-metadata.js";
 
 const SOURCE_EXTENSIONS = [".bas", ".cls", ".form.txt", ".report.txt"];
 const CODE_EXTENSIONS = [".bas", ".cls"];

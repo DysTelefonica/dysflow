@@ -122,6 +122,11 @@ export class WorktreeContextCache {
     sourceHint: WorktreeContextSource,
   ): Promise<ProjectConfigDiagnostic> {
     const cached = await this.getContext(cwdInput, sourceHint);
+    // Detached owners enter and leave teardown without changing project.json.
+    if (request.operation === "test_vba" && request.apply === true && request.detach === true) {
+      this.#misses += 1;
+      return await this.#resolveDiagnostic(cached.context.cwd, request);
+    }
     if (requiresFreshDestinationDiagnostic(request)) {
       // Destination existence is mutable filesystem state, not config state:
       // the config watcher cannot invalidate a cached readiness result when
@@ -137,6 +142,14 @@ export class WorktreeContextCache {
       // avoids repeating the unselected-worktree scan; this one request is
       // intentionally resolved with its selector-specific semantics.
       this.#misses += 1;
+      return await this.#resolveDiagnostic(cached.context.cwd, request);
+    }
+    // A context hit is not permission to reuse a previous write decision:
+    // neither the registry nor operation markers change project.json.
+    if (
+      typeof request.operation === "string" ||
+      cached.context.projectConfig.status === "write-locked-by-running-op"
+    ) {
       return await this.#resolveDiagnostic(cached.context.cwd, request);
     }
     return cached.context.projectConfig;

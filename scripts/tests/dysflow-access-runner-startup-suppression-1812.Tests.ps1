@@ -99,6 +99,7 @@ namespace Startup1812 {
     function script:Write-DysflowResult { param($Result, $Depth) $script:Result = $Result }
     function script:Invoke-StartupRunner {
         $AccessDbPath = Join-Path $script:Scratch 'owned-disposable.accdb'
+        $sentinelPath = "${AccessDbPath}.dysflow-restore.json"
         [IO.File]::WriteAllText($AccessDbPath, 'DAO fake only; never opened by Access')
         $AccessPassword = ''
         $Operation = 'vba'

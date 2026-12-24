@@ -1,9 +1,5 @@
-import type {
-  CheckId,
-  DiagnosticCategory,
-  ReasonCode,
-} from "../../../../core/contracts/diagnostic-check.js";
-import type { Remediation } from "../../../../core/contracts/remediation.js";
+import type { CheckId, DiagnosticCategory, ReasonCode } from "./diagnostic-check.js";
+import type { Remediation } from "./remediation.js";
 
 export type DoctorCategoryCheck = {
   ok: boolean;
@@ -204,12 +200,3 @@ export function doctorCheckMetadata(checkId: CheckId): DoctorCheckMetadata {
   if (metadata === undefined) throw new Error(`Unknown doctor check_id: ${checkId}`);
   return metadata;
 }
-
-export type DoctorCategoryId = "A" | "B" | "C" | "D";
-
-export const DOCTOR_CATEGORY_LABELS: Record<DoctorCategoryId, string> = {
-  A: "Category A — .dysflow/project.json",
-  B: "Category B — VBA source structure",
-  C: "Category C — runtime consumer contract",
-  D: "Category D — external dependencies",
-};

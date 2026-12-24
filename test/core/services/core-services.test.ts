@@ -220,7 +220,7 @@ describe("core services over AccessRunner", () => {
     // (`check_id`, `reason_code`, `requires_confirmation`, `category`)
     // on every diagnostic check, with `diagnostics_powershell_router`
     // as the default `check_id` for PowerShell-routed checks. See
-    // `src/cli/commands/doctor/checks/types.ts` and
+    // `src/core/contracts/doctor-check-metadata.ts` and
     // `src/core/services/diagnostics-service.ts`.
     expect(result).toEqual({
       ok: true,

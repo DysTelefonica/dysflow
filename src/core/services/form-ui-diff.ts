@@ -36,6 +36,7 @@ import {
   type RenderFormPreviewOptions,
   renderFormPreview,
 } from "./form-ui-render.js";
+import { computeAsciiFit, escapeXml, setChar } from "./form-ui-render-primitives.js";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -422,7 +423,7 @@ function annotateGrid(
   const cellHeight = Math.max(3, dims.cellHeight | 0);
 
   const visibleAfter = afterLayouts.filter((l) => l.rect !== null && !l.hidden);
-  const fit = computeAsciiFitFor(visibleAfter, cellWidth - 2, cellHeight - 2);
+  const fit = computeAsciiFit(visibleAfter, cellWidth - 2, cellHeight - 2);
 
   const markerByCell = new Map<string, string>();
 
@@ -443,7 +444,7 @@ function annotateGrid(
 
   // Removed controls get a `-` marker projected from the BEFORE frame.
   const visibleBefore = beforeLayouts.filter((l) => l.rect !== null && !l.hidden);
-  const fitBefore = computeAsciiFitFor(visibleBefore, cellWidth - 2, cellHeight - 2);
+  const fitBefore = computeAsciiFit(visibleBefore, cellWidth - 2, cellHeight - 2);
   for (const entry of changes.removed) {
     const box: BoundingBox = {
       left: entry.box.left,
@@ -511,48 +512,8 @@ function projectToGrid(
   return { x0, y0, x1, y1 };
 }
 
-/**
- * Mirror of `computeAsciiFit` in `form-ui-render.ts`. Re-declared here so
- * the diff composer is self-contained — the renderer does not export it
- * (and the math is short enough to keep duplicated; one place to update
- * when the cell-fit heuristic changes).
- */
-function computeAsciiFitFor(
-  controls: ReadonlyArray<FormPreviewControlLayout>,
-  cellW: number,
-  cellH: number,
-): { scaleX: number; scaleY: number } {
-  if (controls.length === 0) return { scaleX: 1, scaleY: 1 };
-  let minLeft = Number.POSITIVE_INFINITY;
-  let minTop = Number.POSITIVE_INFINITY;
-  let maxRight = 0;
-  let maxBottom = 0;
-  for (const control of controls) {
-    const rect = control.rect;
-    if (rect === null) continue;
-    if (rect.left < minLeft) minLeft = rect.left;
-    if (rect.top < minTop) minTop = rect.top;
-    const right = rect.left + rect.width;
-    const bottom = rect.top + rect.height;
-    if (right > maxRight) maxRight = right;
-    if (bottom > maxBottom) maxBottom = bottom;
-  }
-  const totalW = Math.max(1, maxRight - minLeft);
-  const totalH = Math.max(1, maxBottom - minTop);
-  const scale = Math.max(1e-6, Math.min(cellW / totalW, cellH / totalH));
-  return { scaleX: scale, scaleY: scale };
-}
-
 function cellKey(x: number, y: number): string {
   return `${x},${y}`;
-}
-
-function setChar(row: string, index: number, ch: string, cellWidth: number): string {
-  if (index < 0 || index >= cellWidth) return row;
-  if (row.length < cellWidth) row = row.padEnd(cellWidth, " ");
-  const before = row.slice(0, index);
-  const after = row.slice(index + 1);
-  return before + ch + after;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -564,13 +525,4 @@ function clamp(value: number, min: number, max: number): number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }

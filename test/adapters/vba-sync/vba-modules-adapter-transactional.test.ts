@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -114,7 +114,7 @@ function makeAdapter(
   };
   const adapter = new VbaModulesAdapter(orchestrator, {
     mkdtemp: async () => projectRoot,
-    readdir: async () => [],
+    readdir: async (dir) => readdir(dir, { withFileTypes: true }),
     // A module with the declarations the default lint rules expect (#1863 gate).
     readFile: async () =>
       ['Attribute VB_Name = "Module_Foo"', "Option Compare Database", "Option Explicit", ""].join(
@@ -142,6 +142,24 @@ describe("VbaModulesAdapter — transactional mode wiring (#975)", () => {
   afterEach(async () => {
     const { rm } = await import("node:fs/promises");
     await rm(workdir, { recursive: true, force: true });
+  });
+
+  it("keeps sourceDir writes staged when the executor uses the explicit Access path", async () => {
+    const before = await sha256Of(realBinaryPath);
+    await writeFile(join(workdir, "Module_Foo.bas"), MODULE_FOO);
+    const { adapter } = makeAdapter(async (request) => {
+      if (!request.accessPath) throw new Error("Missing binary");
+      await writeFile(request.accessPath, "partial import");
+      return { exitCode: 1, stdout: "", stderr: "failed save", timedOut: false, durationMs: 1 };
+    }, workdir);
+    const result = await adapter.execute("import_modules", {
+      accessPath: realBinaryPath,
+      sourceDir: workdir,
+      apply: true,
+      transactional: true,
+    });
+    expect(await sha256Of(realBinaryPath)).toBe(before);
+    expect(result).toMatchObject({ ok: false, error: { code: "RUNNER_FAILED" } });
   });
 
   it("import_modules with transactional:true forwards staging path to executor and commits atomically", async () => {

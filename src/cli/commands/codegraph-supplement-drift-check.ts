@@ -21,13 +21,13 @@ import type {
   DiagnosticCategory,
   ReasonCode,
 } from "../../core/contracts/diagnostic-check.js";
+import { doctorCheckMetadata } from "../../core/contracts/doctor-check-metadata.js";
 import {
   DEFAULT_INSTRUCTION_FILE_PATHS,
   detectSupplementDrift,
   type InstructionFileReadPort,
   type SupplementDriftScanResult,
 } from "../../core/services/codegraph-supplement-drift-detector.js";
-import { doctorCheckMetadata } from "./doctor/checks/types.js";
 import { getHome } from "./install/agent-config.js";
 
 /**

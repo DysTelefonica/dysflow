@@ -167,6 +167,65 @@ describe("apply diagnostics propagation (Round-12 #964)", () => {
     expect(applyResult.error?.diagnostics).toEqual(resolveDiagnostics);
   });
 
+  it("rechecks running owners in both directions without clearing the cache (#2098)", async () => {
+    makeWorkdirAWorktree();
+    const accessPath = join(workdir, "app.accdb");
+    writeFileSync(accessPath, "");
+    mkdirSync(join(workdir, "src"));
+    writeProjectConfig({ id: "app", frontendFile: "app.accdb", destinationRoot: "src" });
+    const runtime = join(workdir, ".dysflow", "runtime");
+    mkdirSync(runtime, { recursive: true });
+    const save = (status: string) =>
+      writeFileSync(
+        join(runtime, "operations.json"),
+        JSON.stringify({
+          records: [
+            {
+              operationId: "old",
+              status,
+              accessPath,
+              accessPid: 2147483647,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+        }),
+      );
+    const tools = createDysflowMcpTools({
+      services: makeServices(),
+      writes: true,
+      cwd: workdir,
+      projectConfigResolver: liveResolver(workdir),
+    });
+    const handler = tools.find((tool) => tool.name === "import_modules")?.handler;
+    if (!handler) throw new Error("Missing import_modules");
+    const apply = () => handler({ moduleNames: ["Example"], apply: true });
+    save("running");
+    const refusal = await apply();
+    expect(refusal.error?.code).toBe("WRITE_LOCKED_BY_RUNNING_OP");
+    save("abandoned");
+    expect((await apply()).isError).not.toBe(true);
+    mkdirSync(join(runtime, "markers"));
+    writeFileSync(
+      join(runtime, "markers", "new.json"),
+      JSON.stringify({ marker: { operationId: "new", status: "running", accessPath } }),
+    );
+    const blocked = await apply();
+    expect(blocked.error?.code).toBe("WRITE_LOCKED_BY_RUNNING_OP");
+    expect(blocked.error?.message).toContain("new");
+    expect(blocked.error?.message).not.toContain("old");
+    const fresh = toolHandlerFor("import_modules", liveResolver(workdir));
+    const marker = join(runtime, "markers", "new.json");
+    writeFileSync(
+      marker,
+      JSON.stringify({ marker: { status: "abandoned", operationId: "new", accessPath } }),
+    );
+    expect((await fresh({ moduleNames: ["Example"], apply: true })).isError).not.toBe(true);
+    save("running");
+    expect((await fresh({ moduleNames: ["Example"], apply: true })).error?.code).toBe(
+      "WRITE_LOCKED_BY_RUNNING_OP",
+    );
+  });
+
   it("sync_binary apply:true with WRITE_LOCKED_BY_RUNNING_OP propagates diagnostics[] from resolve_project", async () => {
     makeWorkdirAWorktree();
     // migrated to #1092 contract on 2026-07-24
@@ -205,6 +264,14 @@ describe("apply diagnostics propagation (Round-12 #964)", () => {
 
     expect(applyResult.isError).toBe(true);
     expect(applyResult.error?.code).toBe("WRITE_LOCKED_BY_RUNNING_OP");
+    const recovery = JSON.stringify(applyResult.error?.remediation);
+    expect(recovery).not.toContain("confirmPid");
+    expect(recovery).toContain("abandoned");
+    const tools = createDysflowMcpTools({ services: makeServices(), writes: true });
+    const list = tools.find((t) => t.name === "list_access_operations");
+    expect(list).toBeDefined();
+    expect(list?.inputSchema?.required ?? []).toEqual([]);
+    expect(recovery).toContain(list?.name + "({})");
     expect(applyResult.error?.diagnostics).toEqual(resolveDiagnostics);
   });
 

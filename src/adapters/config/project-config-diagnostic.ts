@@ -14,6 +14,7 @@ import {
   remediationText,
 } from "../../core/contracts/remediation.js";
 import { DEFAULT_STALE_MARKER_THRESHOLD_MS } from "../../core/operations/stale-marker-cleanup.js";
+import { isValidTestRunOperationId } from "../../core/test-runs/test-run-model.js";
 import { parseJsonRejectingDuplicateKeys } from "../../core/utils/parse-json-strict.js";
 import { resolveActiveWorktreeRoot } from "../runtime/worktree-resolver.js";
 import { nodeConfigFileSystem } from "./dysflow-config-node.js";
@@ -42,6 +43,8 @@ export type DiscoveredProjectDiagnostic = {
 };
 
 export type ProjectConfigDiagnostic = {
+  /** Outer run owning the sole blocking Access operation, when proven. */
+  blockingDetachedRunId?: string;
   status: ProjectConfigStatus;
   cwd: string;
   configPath: string;
@@ -858,10 +861,16 @@ export function diagnoseProjectConfig(
   const thresholdMs = resolveStaleMarkerThresholdMs(capabilities);
   reapStaleMarkerFiles(join(projectRootNative, ".dysflow", "runtime", "markers"), thresholdMs);
   reapStaleOperationsRegistry(projectRootNative, thresholdMs);
-  const blockingOperations = findRunningOperations(projectRootNative, accessPath, warnings);
+  const { ids: blockingOperations, detachedRunId } = findRunningOperations(
+    projectRootNative,
+    accessPath,
+    warnings,
+  );
   if (blockingOperations.length > 0)
     return failWith(
-      base,
+      request.operation === "test_vba" && detachedRunId
+        ? { ...base, blockingDetachedRunId: detachedRunId }
+        : base,
       "write-locked-by-running-op",
       `Running Access operations block this write: ${blockingOperations.join(", ")}.`,
       remediationForWriteLockedByRunningOp(blockingOperations),
@@ -994,8 +1003,8 @@ function findRunningOperations(
   projectRoot: string,
   accessPath: string,
   warnings: ProjectConfigDiagnosticEntry[] = [],
-): string[] {
-  const candidates: { value: unknown; fallbackId: string }[] = [];
+): { ids: string[]; detachedRunId?: string } {
+  const candidates: { value: unknown; fallbackId: string; registry?: boolean }[] = [];
   const registryPath = join(projectRoot, ".dysflow", "runtime", "operations.json");
   if (existsSync(registryPath)) {
     try {
@@ -1010,7 +1019,7 @@ function findRunningOperations(
           ? parsedObject.records
           : [];
       for (const record of records)
-        candidates.push({ value: record, fallbackId: "operations.json" });
+        candidates.push({ value: record, fallbackId: "operations.json", registry: true });
     } catch (err) {
       warnings.push({
         code: "OPERATIONS_REGISTRY_UNREADABLE",
@@ -1049,9 +1058,10 @@ function findRunningOperations(
       });
     }
   }
-  return [
+  const registryOwners: (string | undefined)[] = [];
+  const ids = [
     ...new Set(
-      candidates.flatMap(({ value, fallbackId }) => {
+      candidates.flatMap(({ value, fallbackId, registry }) => {
         if (value === null || typeof value !== "object" || Array.isArray(value)) return [];
         const record = value as Record<string, unknown>;
         const marker =
@@ -1071,6 +1081,21 @@ function findRunningOperations(
           identity(canonicalRunningOperationAccessPath(marker.accessPath)) !== identity(accessPath)
         )
           return [];
+        if (registry) {
+          const metadata = record.metadata as Record<string, unknown> | undefined;
+          const owner = metadata?.detachedRunId;
+          registryOwners.push(
+            record.action === "vba" &&
+              metadata?.toolName === "test_vba" &&
+              typeof marker.accessPath === "string" &&
+              typeof marker.operationId === "string" &&
+              marker.operationId &&
+              typeof owner === "string" &&
+              isValidTestRunOperationId(owner)
+              ? owner
+              : undefined,
+          );
+        }
         return [
           typeof marker.operationId === "string" && marker.operationId.length > 0
             ? marker.operationId
@@ -1079,6 +1104,11 @@ function findRunningOperations(
       }),
     ),
   ];
+  // A marker can duplicate the registry entry. Never infer ownership from a marker alone.
+  const owner = registryOwners[0];
+  return ids.length === 1 && registryOwners.length === 1 && owner
+    ? { ids, detachedRunId: owner }
+    : { ids };
 }
 
 function canonicalRunningOperationAccessPath(rawAccessPath: string): string {

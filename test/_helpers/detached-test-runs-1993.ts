@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callToolInProcess } from "../../src/adapters/mcp/in-process-tool-call";
 import type { McpAccessContextResolver } from "../../src/adapters/mcp/result-translation";
-import { createDysflowMcpTools } from "../../src/adapters/mcp/tools";
+import {
+  type CreateDysflowMcpToolsOptions,
+  createDysflowMcpTools,
+} from "../../src/adapters/mcp/tools";
 import { nodeTestRunFileSystem } from "../../src/adapters/test-runs/node-test-run-file-system";
 import {
   type VbaManagerExecutionResult,
@@ -114,6 +117,7 @@ export class DetachedRunHarness {
     options: {
       env?: Record<string, string | undefined>;
       operationRegistry?: AccessOperationRegistry;
+      useProjectConfig?: boolean;
       accessPassword?: string;
       /** Replaces the project's run store, for example with one whose reads fail. */
       store?: () => TestRunStore;
@@ -136,8 +140,9 @@ export class DetachedRunHarness {
       markerPollIntervalMs: 5,
       timeoutMs: 60_000,
       cwd: this.root,
-      accessPath: this.accessPath,
-      destinationRoot: join(this.root, "src"),
+      ...(options.useProjectConfig
+        ? {}
+        : { accessPath: this.accessPath, destinationRoot: join(this.root, "src") }),
       env: options.env ?? {},
       ...(options.accessPassword === undefined ? {} : { accessPassword: options.accessPassword }),
       detachedTestRuns: {
@@ -161,6 +166,7 @@ export class DetachedRunHarness {
     accessContextResolver?: McpAccessContextResolver,
     /** Replaces the run store `get_test_run` reads, for example with one whose reads fail. */
     readerStore?: () => TestRunStore,
+    projectConfigResolver?: CreateDysflowMcpToolsOptions["projectConfigResolver"],
   ) {
     return createDysflowMcpTools({
       services: {
@@ -169,6 +175,7 @@ export class DetachedRunHarness {
         diagnosticsService: { run: async () => successResult({ checks: [] }) },
         vbaSyncToolService: adapter,
       },
+      ...(projectConfigResolver ? { projectConfigResolver } : {}),
       writes: true,
       writeExecutionPolicy: "developer",
       cwd: this.root,

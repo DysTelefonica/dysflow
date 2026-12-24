@@ -59,14 +59,8 @@ export type ChunkedVerifyRunInput = {
   fileSystem: ComparisonFileSystemPort;
   requestedModules: readonly string[];
   options: ChunkedVerifyOptions;
-  /**
-   * Optional dependency-injection seam for the per-chunk comparison
-   * function. When omitted, the chunked driver dynamically imports
-   * `compareSourceAgainstBinary` from `./vba-source-comparison.js` —
-   * the production path. Tests inject a stub to assert
-   * chunked-driver behavior without needing a live .accdb.
-   */
-  compareChunk?: (
+  /** The caller supplies the single-flight comparison; this driver owns only batching. */
+  compareChunk: (
     params: Record<string, unknown>,
     ctx: VbaComparisonContext,
     fileSystem: ComparisonFileSystemPort,
@@ -159,15 +153,6 @@ export async function runChunkedVerify(input: ChunkedVerifyRunInput): Promise<Ch
   const chunks = splitIntoChunks(requestedModules, chunkSize);
   const totalChunks = chunks.length;
 
-  // Resolve the per-chunk compare function. Production callers omit
-  // `compareChunk` and get the dynamic import; tests inject a stub.
-  const compareFn =
-    compareChunk ??
-    (async (p: Record<string, unknown>, c: VbaComparisonContext, f: ComparisonFileSystemPort) => {
-      const m = await import("./vba-source-comparison.js");
-      return m.compareSourceAgainstBinary(p, c, f);
-    });
-
   const singleFlightParams = { ...params };
   delete singleFlightParams.chunkSize;
   delete singleFlightParams.parallelChunks;
@@ -193,7 +178,7 @@ export async function runChunkedVerify(input: ChunkedVerifyRunInput): Promise<Ch
       | undefined;
     while (attempt <= 1) {
       attempt += 1;
-      const r = await compareFn(
+      const r = await compareChunk(
         { ...singleFlightParams, moduleNames: [...slice] },
         ctx,
         fileSystem,

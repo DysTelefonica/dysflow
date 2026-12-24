@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { FORM_NOISE_KEYS as SHARED_FORM_NOISE_KEYS } from "../../../src/core/services/form-noise-keys";
 import {
   type ClassifyVbaPairInput,
+  canonicalizeVbaText,
   classifyVbaPair,
   FORM_NOISE_KEYS,
   neutralizeLossyEncoding,
@@ -202,7 +203,7 @@ End`;
     expect(result.actionable).toBe(true);
   });
 
-  it("treats explicit enumSiNo.Sí optional default argument as equivalent to omission", () => {
+  it("requires evidence before folding enumSiNo.Sí on an unresolved receiver", () => {
     const sourceText = `Option Compare Database
 Option Explicit
 
@@ -221,9 +222,8 @@ End Sub`;
 
     const result = classifyVbaPair({ sourceText, binaryText, fileType: "cls", mode: "semantic" });
 
-    expect(result.actionable).toBe(false);
-    expect(result.classification).toBe("matched");
-    expect(result.reason).toContain("normalization resolved");
+    expect(result.actionable).toBe(true);
+    expect(canonicalizeVbaText(sourceText, "cls")).not.toBe(canonicalizeVbaText(binaryText, "cls"));
   });
 
   it("treats leading VBA indentation drift as non-actionable", () => {
@@ -2394,4 +2394,90 @@ describe("nonActionableMixed — multi-family (#1724 WU-3)", () => {
     expect(result.actionable).toBe(true);
     expect(result.recommendation).toBe("manual_merge");
   });
+});
+
+describe("semantic evidence and exact comparisons (#2086–2088)", () => {
+  function checkDifference(left: string, right: string) {
+    for (const [sourceText, binaryText] of [
+      [left, right],
+      [right, left],
+    ] as const) {
+      expect(
+        classifyVbaPair({ sourceText, binaryText, fileType: "bas", mode: "semantic" }).actionable,
+      ).toBe(true);
+      expect(canonicalizeVbaText(sourceText, "bas")).not.toBe(
+        canonicalizeVbaText(binaryText, "bas"),
+      );
+    }
+  }
+
+  it.each(['"', '"See ""'])("preserves call-like message data after %s", (start) => {
+    const message = (argument: string) =>
+      "Sub Demo()\nMsgBox " +
+      start +
+      "DatosGeneralesOK" +
+      argument +
+      '"'.repeat(start.length === 1 ? 1 : 3) +
+      "\nEnd Sub";
+    const sourceText = message("(enumSiNo.Si)");
+    checkDifference(sourceText, message(""));
+    expect(
+      classifyVbaPair({
+        sourceText,
+        binaryText: sourceText.replace("MsgBox", "msgbox"),
+        fileType: "bas",
+        mode: "semantic",
+      }).actionable,
+    ).toBe(false);
+  });
+
+  it.each(["S", "Si"])("does not assume enumSiNo.%s is the default", (member) => {
+    const declaration = [
+      "Public Enum enumSiNo",
+      "  No = 0",
+      "  " + member + " = 1",
+      "End Enum",
+      "Public Function DatosGeneralesOK(Optional flag As enumSiNo = enumSiNo.No) As Long",
+      "  DatosGeneralesOK = flag",
+      "End Function",
+      "",
+    ].join("\n");
+    for (const prefix of ["", declaration]) {
+      for (const receiver of ["", "obj."]) {
+        const call = prefix + "Sub Demo()\nDebug.Print " + receiver + "DatosGeneralesOK";
+        checkDifference(call + "(enumSiNo." + member + ")\nEnd Sub", call + "\nEnd Sub");
+      }
+    }
+  });
+
+  it("recognizes a proven local typed ByVal default, not a receiver's method", () => {
+    const prefix =
+      "Private Function LabelFor(Optional ByVal code As Long = 1) As Long\nLabelFor = code\nEnd Function\nSub Demo()\nDebug.Print ";
+    const sourceText = prefix + "LabelFor(1)\nEnd Sub";
+    const binaryText = prefix + "LabelFor\nEnd Sub";
+    expect(
+      classifyVbaPair({ sourceText, binaryText, fileType: "bas", mode: "semantic" }).actionable,
+    ).toBe(false);
+    expect(canonicalizeVbaText(sourceText, "bas")).toBe(canonicalizeVbaText(binaryText, "bas"));
+    checkDifference(prefix + "obj.LabelFor(1)\nEnd Sub", prefix + "obj.LabelFor\nEnd Sub");
+    checkDifference(prefix + "LabelFor(2)\nEnd Sub", binaryText);
+  });
+
+  it.each(["\n\n", "\n  \n", "\r\n", "  \n", "\n"])(
+    "compares strict separators %j exactly",
+    (separator) => {
+      const original = "Sub Demo()\nx = 1\nEnd Sub";
+      const changed = "Sub Demo()\nx = 1" + separator + "End Sub";
+      for (const [sourceText, binaryText] of [
+        [original, changed],
+        [changed, original],
+      ] as const) {
+        const pair = { sourceText, binaryText, fileType: "bas" };
+        const strict = classifyVbaPair({ ...pair, mode: "strict" });
+        expect(strict.actionable).toBe(sourceText !== binaryText);
+        expect(strict.classification === "matched").toBe(sourceText === binaryText);
+        expect(classifyVbaPair({ ...pair, mode: "semantic" }).actionable).toBe(false);
+      }
+    },
+  );
 });

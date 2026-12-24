@@ -100,6 +100,7 @@ export function globToRegex(pattern: string): RegExp {
  */
 export async function collectModuleNamesFromDirectory(input: {
   root: string;
+  requireCompleteDiscovery?: boolean;
   recursive: boolean;
   filePattern: string | null;
   includeTests: boolean;
@@ -152,7 +153,8 @@ export async function collectModuleNamesFromDirectory(input: {
     let entries: readonly { name: string; isDirectory(): boolean; isFile(): boolean }[];
     try {
       entries = await fileSystem.readdir(dir);
-    } catch {
+    } catch (error) {
+      if (input.requireCompleteDiscovery) throw error;
       return;
     }
     for (const entry of entries) {
@@ -187,7 +189,18 @@ export async function collectModuleNamesFromDirectory(input: {
       names.add(moduleName);
     }
   }
-  await visit(root);
+  try {
+    await visit(root);
+  } catch (error) {
+    if (!input.requireCompleteDiscovery) throw error;
+    return {
+      ok: false,
+      error: {
+        code: "BULK_IMPORT_SOURCE_MISSING",
+        message: `Could not read the complete sourceDir tree: ${root}`,
+      },
+    };
+  }
 
   return {
     ok: true,
@@ -241,6 +254,8 @@ export type BulkImportInputs = {
 };
 
 export type BulkImportRunInput = BulkImportInputs & {
+  /** A transaction must not publish the readable subset of an incomplete walk. */
+  requireCompleteDiscovery?: boolean;
   /** Effective importMode (defaults to "Auto" when omitted). */
   importMode?: string;
   /** When true, do not dispatch anything — return a plan. */
@@ -266,19 +281,23 @@ export async function runBulkImportByDirectory(
   input: BulkImportRunInput,
   fileSystem: Pick<ComparisonFileSystemPort, "readdir">,
 ): Promise<OperationResult<BulkImportResult>> {
-  const {
-    sourceDir,
-    recursive,
-    filePattern,
-    includeTests,
-    includeForms,
-    chunkSize,
-    onChunkError,
-    dryRun,
-    apply,
-    target,
-    runImportModules,
-  } = input;
+  const prepared = await prepareBulkImport(input, fileSystem);
+  if (!prepared.ok) return prepared;
+  return prepared.data.run();
+}
+
+export interface PreparedBulkImport {
+  readonly names: readonly string[];
+  run(): Promise<OperationResult<BulkImportResult>>;
+}
+
+/** Discover once per request. Execution uses exactly the identities that passed the gates. */
+export async function prepareBulkImport(
+  input: BulkImportRunInput,
+  fileSystem: Pick<ComparisonFileSystemPort, "readdir">,
+): Promise<OperationResult<PreparedBulkImport>> {
+  const { sourceDir, recursive, filePattern, includeTests, includeForms, chunkSize, onChunkError } =
+    input;
 
   if (!Number.isFinite(chunkSize) || chunkSize < 1) {
     return failureResult(
@@ -301,6 +320,7 @@ export async function runBulkImportByDirectory(
   // harness can stub the filesystem.
   const collected = await collectModuleNamesFromDirectory({
     root: sourceDir,
+    requireCompleteDiscovery: input.requireCompleteDiscovery,
     recursive,
     filePattern,
     includeTests,
@@ -315,7 +335,27 @@ export async function runBulkImportByDirectory(
     );
   }
 
-  const allNames = collected.names;
+  const names = collected.names;
+  return successResult({ names, run: () => executeBulkImport(input, names) });
+}
+
+async function executeBulkImport(
+  input: BulkImportRunInput,
+  allNames: readonly string[],
+): Promise<OperationResult<BulkImportResult>> {
+  const {
+    sourceDir,
+    recursive,
+    filePattern,
+    includeTests,
+    includeForms,
+    chunkSize,
+    onChunkError,
+    dryRun,
+    apply,
+    target,
+    runImportModules,
+  } = input;
   const chunks = chunkArray(allNames, chunkSize);
 
   if (dryRun || !apply) {

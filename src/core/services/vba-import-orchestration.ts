@@ -71,6 +71,8 @@ export type VbaImportOrchestrationState = {
   createdComponentNames: string[];
   modifiedDocumentNames: string[];
   modifiedComponentNames?: string[];
+  /** Imported modules awaiting recovery, not the modules that caused the lock. */
+  rollbackTargets?: string[];
   /** #1912 — set when the save runs before completing a terminal partial failure. */
   completeAsFailure?: boolean;
 };
@@ -128,6 +130,7 @@ export type VbaImportPassPort = {
 
 export type VbaImportRollbackOutcome = {
   module: string;
+  /** The port confirms the snapshot was restored, not merely that it tried. */
   applied: boolean;
   error?: string | null;
 };
@@ -253,27 +256,68 @@ export function advanceVbaImportAfterSave(
   return completeFailure(next);
 }
 
+const NO_ROLLBACK = "The import port offers no rollback.";
+
+function rollbackDiagnostic(outcome: VbaImportRollbackOutcome | null | undefined): string | null {
+  if (!outcome) return "Rollback outcome missing or duplicated. Verify the module before retrying.";
+  const { applied, error } = outcome;
+  if (applied === true && !error) return null;
+
+  // Port messages can include connection strings, paths and source text.
+  if (error === NO_ROLLBACK || error === "No rollback action was recorded for this module.") {
+    return error;
+  }
+  const code =
+    typeof error === "string"
+      ? /^(EACCES|EBUSY|EIO|ENOENT|ENOSPC|EPERM|EROFS)\b/.exec(error)?.[1]
+      : undefined;
+  return `Rollback failed${code ? ` (${code})` : ""}. Verify the module before retrying.`;
+}
+
 /** #1912 — record the outcome of a lock rollback, then complete the failure. */
 export function advanceVbaImportAfterRollback(
   state: VbaImportOrchestrationState,
   outcomes: readonly VbaImportRollbackOutcome[],
 ): VbaImportDecision {
   const next = cloneState(state);
+  const byModule = new Map<string, VbaImportRollbackOutcome | null>();
   for (const outcome of outcomes) {
-    const result = next.lastResults[outcome.module];
+    byModule.set(outcome.module, byModule.has(outcome.module) ? null : outcome);
+  }
+  for (const module of state.rollbackTargets ?? byModule.keys()) {
+    const result = next.lastResults[module];
     if (result?.error === null || result?.error === undefined) continue;
-    next.lastResults[outcome.module] = {
+    const rollbackError = rollbackDiagnostic(byModule.get(module));
+    const applied = rollbackError === null;
+    next.lastResults[module] = {
       ...result,
-      rollbackApplied: outcome.applied,
+      rollbackApplied: applied,
       error: {
         ...result.error,
         rollbackAttempted: true,
-        rollbackApplied: outcome.applied,
-        rollbackError: outcome.error ?? null,
+        rollbackApplied: applied,
+        rollbackError,
       },
     };
   }
   return completeFailure(next);
+}
+
+async function rollbackModules(
+  port: VbaImportPassPort,
+  modules: readonly string[],
+): Promise<readonly VbaImportRollbackOutcome[]> {
+  if (!port.rollback) {
+    return modules.map((module) => ({ module, applied: false, error: NO_ROLLBACK }));
+  }
+  try {
+    return (await port.rollback(modules)).outcomes;
+  } catch (cause) {
+    // No per-module confirmation survived. Keep the import error, not the exception text.
+    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+    const error = typeof code === "string" ? code : undefined;
+    return modules.map((module) => ({ module, applied: false, error }));
+  }
 }
 
 export async function orchestrateVbaImport(
@@ -290,17 +334,8 @@ export async function orchestrateVbaImport(
       const save = await port.save(decision.moduleNames);
       decision = advanceVbaImportAfterSave(decision.state, save.warning, save.error);
     } else {
-      const rollback =
-        port.rollback === undefined
-          ? {
-              outcomes: decision.moduleNames.map((module) => ({
-                module,
-                applied: false,
-                error: "The import port offers no rollback.",
-              })),
-            }
-          : await port.rollback(decision.moduleNames);
-      decision = advanceVbaImportAfterRollback(decision.state, rollback.outcomes);
+      const outcomes = await rollbackModules(port, decision.moduleNames);
+      decision = advanceVbaImportAfterRollback(decision.state, outcomes);
     }
   }
   return decision;
@@ -435,9 +470,9 @@ function failBatchOnLock(
   }
   state.pendingTargets = [...state.targets];
   state.completeAsFailure = true;
-  return imported.length > 0
-    ? { kind: "rollback", state, moduleNames: imported }
-    : completeFailure(state);
+  if (imported.length === 0) return completeFailure(state);
+  state.rollbackTargets = [...imported];
+  return { kind: "rollback", state, moduleNames: imported };
 }
 
 function lockedBatchResult(moduleName: string, lock: LockEvidence): VbaImportModuleResult {

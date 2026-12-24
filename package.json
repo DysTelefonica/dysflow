@@ -34,11 +34,11 @@
     "@vitest/coverage-v8": "4.1.9",
     "typebox": "1.4.9",
     "typescript": "6.0.3",
-    "vite": "8.4.1",
+    "vite": "8.4.4",
     "vitest": "4.1.9"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "4.6.7"
   },
   "pnpm": {

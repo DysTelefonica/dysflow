@@ -1,4 +1,4 @@
-import { ALIAS_TOOL_NAME_LIST, type AliasToolName } from "./alias-tools.js";
+import { ALIAS_TOOL_NAME_LIST, type AliasToolName } from "./alias-tool-names.js";
 import { type GeneratedDispatchToolName, MCP_TOOL_ROUTES } from "./dispatch-routes.js";
 import type { DysflowMcpToolName } from "./mcp-tool-registry.js";
 import type { ModernDysflowMcpToolName } from "./modern-tool-registry.js";
@@ -157,7 +157,7 @@ const modernContracts: Record<ModernDysflowMcpToolName, McpToolContract> = {
     access: "conditional-write",
     writeGate: "conditional",
     summary:
-      "Conditional-write MCP contract; orphan cleanup is read-only when listing and write-gated when confirmPid can kill a process.",
+      "Conditional-write MCP contract; listing is read-only. Retiring a verified orphan requires pid and confirmation.",
   },
   // Round-3 Item 1 — `resolve_project` re-resolves
   // `.dysflow/project.json` from disk so a consumer can ask "what would

@@ -25,6 +25,43 @@ Adapters MUST NOT import from sibling adapters for shared request validation, sc
 The shared validation kernel lives in `src/shared/validation/**`. HTTP and MCP adapters reuse its
 request schemas and `validateInput()` behavior without a lateral dependency.
 
+MCP and CLI share [diagnostic metadata](../../src/core/contracts/doctor-check-metadata.ts).
+The CLI owns presentation labels and exit codes.
+
+The [boundary check](../../scripts/check-core-adapter-boundary.mjs) rejects direct MCP imports from `src/cli` in the default lint run.
+
+## Import cycles
+
+At `dcec0d20`, [the static reporter](../../scripts/report-ts-import-cycles.mjs) counted four strongly connected components.
+
+It counts type imports, not dynamic imports. None of those four components alone demonstrated a startup failure.
+
+| Component | Original edges and disposition (#2089) |
+| --- | --- |
+| HTTP | `server.ts` calls the factory. The factory imported the service type from the server. Both now use [HTTP service types](../../src/adapters/http/http-service-types.ts). |
+| VBA forms and sync | The sync adapter loads the forms and modules adapters. Their return edges were executor types, now in [sync types](../../src/adapters/vba-sync/vba-sync-types.ts). |
+| CLI serve | Both edges were types. [Command types](../../src/cli/commands/types.ts) owns the startup signature; `serve.ts` re-exports it. |
+| Comparison | [Comparison](../../src/core/services/vba-source-comparison.ts) calls [chunking](../../src/core/services/vba-source-comparison-chunking.ts). Passing the comparison callback removes the dynamic return import. The seven comparison types stay with their owner rather than duplicating the result and filesystem contracts. |
+
+After #2089 A14, the compiled graph had 295 modules and no cycles, including its two local dynamic imports.
+
+Fresh Node processes loaded comparison and chunking in both orders. The emitted chunking module no longer imports comparison.
+HTTP, VBA sync and CLI serve also loaded independently.
+
+The [remaining static pair](../../scripts/baselines/ts-import-cycles.json) has no emitted return import.
+
+Run `node scripts/report-ts-import-cycles.mjs --check scripts/baselines/ts-import-cycles.json` to check the inventory.
+
+### MCP write policy
+
+The previous lazy edge ran from `dispatch-common` through `write-execution-dispatch`, `mcp-tool-risks` and `mcp-tool-contracts` to `alias-tools`, which loaded dispatch again.
+
+[Contracts](../../src/adapters/mcp/mcp-tool-contracts.ts) now use [alias names](../../src/adapters/mcp/alias-tool-names.ts) without loading handlers.
+
+This allows a static policy import covered by the [cycle test](../../test/quality-gates/ts-import-cycle-report.test.ts).
+
+Fresh processes imported both dispatch modules in either order. For `import_modules`, `requestRequiresWriteReady` returned true on apply and false on preview.
+
 ## MCP stdio adapter
 
 The MCP adapter registers tools over core services:
@@ -65,6 +102,24 @@ A per-call override (rarely needed):
 ```jsonc
 { "projectId": "my-project", "testsPath": "tests/tests.vba.json", "timeoutMs": 300000 }
 ```
+
+## Sync and import ownership
+
+Paths in this #2089 map refer to [VBA adapters](../../src/adapters/vba-sync/) or [core services](../../src/core/services/).
+
+| Rule | Before | Current owner |
+| --- | --- | --- |
+| Select sync inputs | Directory and named requests could reach different comparisons. | `sync-directory-selection.ts` bounds directory identities. `sync-binary.ts` scopes both comparisons to the selected or explicit names. |
+| Select bulk imports | Preview read explicit names while execution walked disk. | `prepareBulkImport` in `import-modules-bulk.ts` discovers once per request. The adapter passes the same selection to validation and execution. Named imports skip discovery. |
+| Plan and batch | Sync and bulk split ordered names separately. | `buildSyncBinaryPlan` owns directions and conflicts. `vba-import-plan.ts` builds import previews. Both execution paths use `chunkArray` in `import-modules-bulk.ts`, after their own size defaults and validation. |
+| Decide whether to stage | Each adapter checked apply and dry-run flags. | `needsImportStage` in `sync-import-policy.ts` governs sync and directory imports. The modules adapter prevents nested stages. |
+| Decide whether to publish | Chunk failure conversion was repeated; final sync refusal lived in the transport. | `sync-import-policy.ts` interprets staged results. A failed chunk or unresolved post-sync comparison prevents publication even when processing continues. |
+| Execute and publish | A batch could own its own write. | `withStagedImports` in `vba-modules-adapter.ts` owns the outer snapshot and deferred baseline updates. `transactional-write.ts` coordinates replacement through filesystem ports. A standalone named write keeps its single-operation transaction. |
+| Route exports | Staging could select a different output directory. | `vba-modules-adapter.ts` preserves the validated export destination when the binary path changes. |
+
+The [scope and publication fixtures](../../test/adapters/vba-sync/sync-binary-scope-2089.test.ts) exercise persisted effects.
+
+The [bulk adapter fixtures](../../test/adapters/vba-sync/vba-modules-adapter-import-bulk.test.ts) compare plans with dispatched names.
 
 ## VBA import orchestration
 

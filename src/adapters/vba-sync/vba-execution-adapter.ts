@@ -62,6 +62,8 @@ const EXECUTION_MAPPINGS = {
  * (#1823) rather than the names Access received.
  */
 export type MappedToolExecutionOptions = VbaSyncExecutionOptions & {
+  /** Internal execution override only, after validating the canonical target. */
+  stagedAccessPath?: string;
   testProcedureNames?: readonly string[];
   /**
    * Issue #2047 — canonical target binary path and owning project root to

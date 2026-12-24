@@ -24,7 +24,7 @@ export type VbaComparisonMode = "semantic" | "strict";
  * classification — distinct from the package version. BUMP THIS whenever the
  * classification rules change (new category, new normalizer, changed precedence).
  */
-export const SEMANTIC_CLASSIFIER_RULES = "2026-12-08.r12-form-window-bounds-noise";
+export const SEMANTIC_CLASSIFIER_RULES = "2026-12-19.r13-exact-arguments";
 
 export type VbaSemanticCategory =
   | "matched" // identical after no/normalization
@@ -876,16 +876,53 @@ export function stripCodeBehindSection(text: string, fileType: string): string {
 }
 
 /**
- * Normalizes Access/VBE export shorthand for known optional default arguments.
- *
- * In the no_conformidades acceptance corpus, Access can export a call that omits
- * the optional default `enumSiNo.Sí` while source keeps it explicit. After lossy
- * encoding normalization that token may appear as `enumSiNo.S￿`. The two forms
- * are semantically equivalent because the omitted argument is the procedure's
- * declared default, so it must not inflate actionableDifferent.
+ * Only fold a direct, standalone call with a module-local, typed ByVal default.
+ * A receiver, an enum name or an untyped Optional is not proof of equivalence.
+ * Inspect the original physical lines, before lossy encoding or comment folds.
  */
-function normalizeKnownOptionalDefaultArguments(text: string): string {
-  return text.replace(/\b(datosgeneralesok)\(\s*enumsino\.s(?:í|i|￿)?\s*\)/gi, "$1");
+function foldLocalLongDefaults(text: string, fileType: string): string {
+  if (fileType !== "bas" || !/optional/i.test(text) || /#|_\s*[\r\n]/.test(text)) return text;
+
+  const defaults = new Map<string, string>();
+  const lines = text.split("\n");
+  for (const line of lines) {
+    const declaration =
+      /^[ \t]*private +function +([a-z]\w*)\(optional +byval +[a-z]\w* +as +long *= *([0-9]{1,9})\) +as +long[ \t]*\r?$/i.exec(
+        line,
+      );
+    if (!declaration?.[1] || !declaration[2]) continue;
+    const name = declaration[1].toLowerCase();
+    if (defaults.has(name)) return text;
+    defaults.set(name, declaration[2]);
+  }
+  if (!defaults.size) return text;
+
+  // Limit resolution to parameterless procedures without local declarations.
+  // Never rewrite a substring of a statement, literal or comment.
+  let start = -1;
+  for (const [index, line] of lines.entries()) {
+    if (/^[ \t]*(?:(?:private|public) +)?sub +[a-z]\w*\(\)[ \t]*\r?$/i.test(line)) {
+      start = index + 1;
+    } else if (start >= 0 && /^[ \t]*end +sub[ \t]*\r?$/i.test(line)) {
+      for (let i = start; i < index; i++) {
+        const statement = lines[i];
+        if (!statement) continue;
+        lines[i] = statement.replace(
+          /^([ \t]*(?:debug\.print +|[a-z]\w* *= *)([a-z]\w*))\(([0-9]{1,9})\)([ \t]*\r?)$/i,
+          (whole: string, prefix: string, name: string, value: string, tail: string) =>
+            defaults.get(name.toLowerCase()) === value ? prefix + tail : whole,
+        );
+      }
+      start = -1;
+    } else if (
+      !/^[ \t]*(?:(?:debug\.print +|[a-z]\w* *= *)[a-z]\w*(?:\([0-9]{1,9}\))?)?[ \t]*\r?$/i.test(
+        line,
+      )
+    ) {
+      start = -1;
+    }
+  }
+  return lines.join("\n");
 }
 
 /**
@@ -906,7 +943,7 @@ function normalizeKnownOptionalDefaultArguments(text: string): string {
  * back to the two-text verdict — never a faked direction.
  */
 export function canonicalizeVbaText(text: string, fileType: string): string {
-  const stripped = stripLeadingBom(text);
+  const stripped = foldLocalLongDefaults(stripLeadingBom(text), fileType);
   let canonical = normalizeLeadingWhitespace(
     normalizeTrailingWhitespace(normalizeLineEndings(stripped)),
     fileType,
@@ -915,7 +952,6 @@ export function canonicalizeVbaText(text: string, fileType: string): string {
   // Lossy neutralization only touches text outside string literals and comments.
   if (!stripped.includes("�")) canonical = neutralizeLossyEncoding(canonical);
   canonical = normalizeVbaCase(canonical, fileType);
-  canonical = normalizeKnownOptionalDefaultArguments(canonical);
   canonical = foldInterTokenWhitespace(canonical);
   return joinLineContinuations(canonical);
 }
@@ -1108,6 +1144,7 @@ export function lcsLength(a: string[], b: string[]): { lcs: number; capped: bool
 function computeFunctionalDiff(
   srcText: string,
   binText: string,
+  keepBlankLines = false,
 ): {
   srcUnique: number;
   binUnique: number;
@@ -1115,8 +1152,8 @@ function computeFunctionalDiff(
   firstUniqueSource?: string;
   firstUniqueBinary?: string;
 } {
-  const srcLines = srcText.split("\n").filter((l) => l.trim() !== "");
-  const binLines = binText.split("\n").filter((l) => l.trim() !== "");
+  const srcLines = srcText.split("\n").filter((l) => keepBlankLines || l.trim() !== "");
+  const binLines = binText.split("\n").filter((l) => keepBlankLines || l.trim() !== "");
 
   const { lcs, capped } = lcsLength(srcLines, binLines);
 
@@ -1329,9 +1366,7 @@ export function classifyVbaPair(input: ClassifyVbaPairInput): SemanticClassifica
     if (sourceText === binaryText) {
       return nonActionable("matched", "texts are identical (strict mode)");
     }
-    // In strict mode, run the functional diff directly on normalized (whitespace) lines
-    // so directionality is still derived correctly
-    const { srcUnique, binUnique, capped } = computeFunctionalDiff(sourceText, binaryText);
+    const { srcUnique, binUnique, capped } = computeFunctionalDiff(sourceText, binaryText, true);
     return fromFunctionalDiff(srcUnique, binUnique, capped);
   }
 
@@ -1369,8 +1404,12 @@ export function classifyVbaPair(input: ClassifyVbaPairInput): SemanticClassifica
   const normalizeWs = (t: string) =>
     normalizeLeadingWhitespace(normalizeTrailingWhitespace(normalizeLineEndings(t)), fileType);
 
-  const srcNormWs = normalizeWs(srcText);
-  const binNormWs = normalizeWs(binText);
+  const srcCalls = foldLocalLongDefaults(srcText, fileType);
+  const binCalls = foldLocalLongDefaults(binText, fileType);
+  if (srcCalls === binCalls)
+    return nonActionable("matched", "local ByVal default matches the explicit argument");
+  const srcNormWs = normalizeWs(srcCalls);
+  const binNormWs = normalizeWs(binCalls);
 
   if (srcNormWs === binNormWs) {
     return nonActionable(
@@ -1502,16 +1541,6 @@ export function classifyVbaPair(input: ClassifyVbaPairInput): SemanticClassifica
     }
 
     if (
-      normalizeKnownOptionalDefaultArguments(srcCase) ===
-      normalizeKnownOptionalDefaultArguments(binCase)
-    ) {
-      return nonActionable(
-        "caseOnly",
-        "texts differ only in identifier casing or explicit optional default arguments",
-      );
-    }
-
-    if (
       !srcText.includes("�") &&
       !binText.includes("�") &&
       neutralizeLossyEncoding(srcCase) === neutralizeLossyEncoding(binCase)
@@ -1624,9 +1653,6 @@ export function classifyVbaPair(input: ClassifyVbaPairInput): SemanticClassifica
   // drift never inflates the functional-line count alongside a real change.
   srcFull = normalizeVbaCase(srcFull, fileType);
   binFull = normalizeVbaCase(binFull, fileType);
-
-  srcFull = normalizeKnownOptionalDefaultArguments(srcFull);
-  binFull = normalizeKnownOptionalDefaultArguments(binFull);
 
   // Capture verbatim comment-body content BEFORE the comment strip so the
   // pipeline can refuse to absorb a runtime-visible comment-body drift.
