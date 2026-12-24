@@ -79,6 +79,26 @@ describe.each(["export_modules", "export_all"])("%s export destination", (tool) 
     },
   );
 
+  it("anchors a relative exportPath to the selected project, not to the server directory", async () => {
+    const project = join(root, "project");
+    for (const dir of [join(root, "exported"), join(project, "exported")])
+      await mkdir(dir, { recursive: true });
+    const accessPath = join(project, "front.accdb");
+    await writeFile(accessPath, "fixture", "utf8");
+    const params = { accessPath, projectRoot: project, exportPath: "exported" };
+    const destinationRoot = join(project, "exported");
+    expect(await run(params, false)).toMatchObject({
+      ok: true,
+      data: { destinationRoot, willExecute: false },
+    });
+    expect(calls).toEqual([]);
+    expect(await run(params, true)).toMatchObject({
+      ok: true,
+      data: { resolvedDestinationRoot: destinationRoot },
+    });
+    expect(calls.map((call) => call.destinationRoot)).toEqual([destinationRoot]);
+  });
+
   it.each(["absolute", "relative"])(
     "refuses a %s runtime override before any write",
     async (kind) => {

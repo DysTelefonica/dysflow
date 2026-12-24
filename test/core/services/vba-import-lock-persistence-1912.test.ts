@@ -39,24 +39,30 @@ function scriptedPort(passes: VbaImportRawAttempt[][]) {
 
 describe("import persistence under a lost exclusive access (#1912)", () => {
   it("fails every module of the batch when one module hits the lock", async () => {
+    const locked: VbaImportRawAttempt = {
+      module: "TestModuleB",
+      ok: false,
+      durationMs: 1,
+      phase: "import",
+      message: LOCK_MESSAGE,
+    };
+    // The second pass stays available: a retry must fail the outcome, not run out of script.
     const { port, passRequests, saveRequests } = scriptedPort([
-      [
-        { module: "ModuleA", ok: true, durationMs: 1, modifiedComponentName: "ModuleA" },
-        { module: "TestModuleB", ok: false, durationMs: 1, phase: "import", message: LOCK_MESSAGE },
-      ],
+      [{ module: "ModuleA", ok: true, durationMs: 1, modifiedComponentName: "ModuleA" }, locked],
+      [locked],
     ]);
 
     const completion = await orchestrateVbaImport(["ModuleA", "TestModuleB"], port);
 
     expect(completion.exitCode).toBe(1);
-    expect(passRequests).toEqual([["ModuleA", "TestModuleB"]]);
-    expect(saveRequests).toEqual([]);
     if (Array.isArray(completion.result)) throw new Error("expected a failure envelope");
     expect(completion.result.modules.map((entry) => entry.status)).toEqual(["error", "error"]);
     expect(completion.result.modules.map((entry) => entry.error?.code)).toEqual([
       "ACCESS_DATABASE_LOCKED",
       "ACCESS_DATABASE_LOCKED",
     ]);
+    expect(passRequests).toEqual([["ModuleA", "TestModuleB"]]);
+    expect(saveRequests).toEqual([]);
   });
 
   it("asks the port to save a modified existing component before reporting it ok", async () => {

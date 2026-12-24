@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +42,40 @@ const runner: VbaManagerExecutor = vi.fn(async () => ({
 }));
 
 describe("VBA schema/runtime drift regressions (#1256)", () => {
+  it("selects mixed-case module names and sorts BOM drift without changing bytes", async () => {
+    const root = await fixture();
+    const folder = join(root, "src", "modules");
+    const names = ["Zulu.bas", "Alpha.cls", "Excluded.bas", "Alpha.txt"];
+    const bytes = Buffer.from("\uFEFFOption Explicit\r\n");
+    for (const name of names) await writeFile(join(folder, name), bytes);
+    const adapter = new VbaSyncAdapter({
+      preflightCleanup: noopPreflightCleanup(),
+      cwd: root,
+      env: {},
+      executor: runner,
+    });
+    const result = await adapter.execute("fix_encoding", {
+      moduleNames: ["zULu", "ALPHA"],
+      location: "Src",
+      apply: false,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        dryRun: true,
+        willModifyFilesystem: false,
+        willModifyAccess: false,
+        filesInspected: ["modules/Alpha.cls", "modules/Zulu.bas"],
+        detectedDrift: [
+          { file: "modules/Alpha.cls", issue: "utf8-bom" },
+          { file: "modules/Zulu.bas", issue: "utf8-bom" },
+        ],
+      },
+    });
+    for (const name of names) expect(await readFile(join(folder, name))).toEqual(bytes);
+    expect(runner).not.toHaveBeenCalled();
+  });
+
   it("fix_encoding plan reports every inspected source file and BOM drift", async () => {
     const root = await fixture();
     await writeFile(join(root, "src", "modules", "Clean.bas"), "Option Explicit\r\n", "utf8");

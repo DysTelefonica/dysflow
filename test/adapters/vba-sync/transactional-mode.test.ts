@@ -426,6 +426,72 @@ describe("transactional mode for write-tools (Round-12 #975)", () => {
     expect(await nodeTransactionalFileSystem.readdir(stagingRoot)).toEqual([]);
   });
 
+  it("discards verified staged bytes when cancellation arrives before publication", async () => {
+    const originalSha256 = await sha256Of(binaryPath);
+    const controller = new AbortController();
+    const result = await transactionalWrite({
+      fileSystem: nodeTransactionalFileSystem,
+      stagingRoot,
+      binaryPath,
+      guardPublication: { signal: controller.signal },
+      execute: async (target) => {
+        await writeFile(target, "verified candidate");
+        return { ok: true, data: 1 };
+      },
+      verify: async () => {
+        controller.abort();
+        return { ok: true };
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "VBA_MANAGER_ABORTED", retryable: false },
+      originalSha256,
+    });
+    expect(await sha256Of(binaryPath)).toBe(originalSha256);
+    expect(await nodeTransactionalFileSystem.readdir(stagingRoot)).toEqual([]);
+  });
+
+  it.each([false, true])("never publishes an empty plan (snapshot busy: %s)", async (busy) => {
+    const originalSha256 = await sha256Of(binaryPath);
+    const result = await transactionalWrite({
+      fileSystem: busy
+        ? fileSystemWith({
+            rm: async () => {
+              throw Object.assign(new Error("snapshot locked"), { code: "EBUSY" });
+            },
+          })
+        : nodeTransactionalFileSystem,
+      stagingRoot,
+      binaryPath,
+      execute: async (target) => {
+        await writeFile(target, "snapshot only");
+        return { ok: true, data: { planned: 0 } };
+      },
+      shouldPublish: (plan) => plan.planned > 0,
+    });
+
+    expect(await sha256Of(binaryPath)).toBe(originalSha256);
+    if (!busy) {
+      expect(result).toMatchObject({ ok: true, data: { planned: 0 } });
+      expect(await nodeTransactionalFileSystem.readdir(stagingRoot)).toEqual([]);
+      return;
+    }
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "TRANSACTIONAL_ROLLBACK_FAILED",
+        details: {
+          originalError: { code: "TEMP_CLEANUP_FAILED" },
+          rollbackError: { code: "EBUSY", message: "snapshot locked" },
+        },
+      },
+    });
+    if (!result.stagingPath) throw new Error("Missing recovery path");
+    expect(await readFile(result.stagingPath, "utf8")).toBe("snapshot only");
+  });
+
   it("keeps a committed result when empty-directory cleanup fails", async () => {
     const fileSystem = fileSystemWith({
       rm: async () => {

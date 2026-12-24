@@ -33,6 +33,26 @@ const json = JSON.stringify({ message });
 const marker = `DYSFLOW_PROGRESS ${JSON.stringify({ percent: 42, message })}`;
 
 describe("PowerShell output streams", () => {
+  it("preserves bad ownership diagnostics but captures only the valid split PID once", async () => {
+    const child = childPort();
+    const onAccessProcessCaptured = vi.fn(async () => {});
+    const run = createDefaultPowerShellExecutor()(process.execPath, [], {
+      ...options,
+      onAccessProcessCaptured,
+    });
+    const invalid = ["DYSFLOW_ACCESS_PROCESS {", "DYSFLOW_ACCESS_PROCESS {}"];
+    const owner = { pid: 4321, processStartTime: "2026-10-27T10:00:00.000Z" };
+    const lines = [...invalid, `DYSFLOW_ACCESS_PROCESS ${JSON.stringify(owner)}`];
+    for (const byte of Buffer.from(lines.join("\r\n"))) {
+      child.stderr.emit("data", Buffer.from([byte]));
+    }
+    const terminal = `DYSFLOW_RESULT ${json}\n`;
+    child.stdout.emit("data", Buffer.from(terminal));
+    child.emit("close", 0);
+    expect(await run).toMatchObject({ exitCode: 0, stdout: terminal, stderr: invalid.join("") });
+    expect(onAccessProcessCaptured.mock.calls).toEqual([[owner]]);
+  });
+
   it("preserves split writes from a local child, including the exit status", async () => {
     const script = `
       const data = Buffer.from(${JSON.stringify(json)});

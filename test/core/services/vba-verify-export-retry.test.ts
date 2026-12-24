@@ -29,7 +29,13 @@ describe("compareSourceAgainstBinary transient DCOM/CLR retry on focused high-bu
     }
   });
 
-  it("reaps orphaned Access and retries once when Attempt 1 of a focused 240s verify_code times out", async () => {
+  const cases = [null, -65536, 4294901760].flatMap((exitCode) => [
+    { exitCode, recover: true, attempts: 2 },
+    { exitCode, recover: false, attempts: 2 },
+  ]);
+  cases.push({ exitCode: 1, recover: false, attempts: 1 });
+
+  it.each(cases)("isolates focused exports: %j", async ({ exitCode, recover, attempts }) => {
     const root = await mkdtemp(join(tmpdir(), "dysflow-verify-retry-"));
     createdDirs.push(root);
     const srcRoot = join(root, "src");
@@ -45,6 +51,8 @@ describe("compareSourceAgainstBinary transient DCOM/CLR retry on focused high-bu
     let exportCalls = 0;
     let preflightCalls = 0;
     const timeoutsObserved: number[] = [];
+    const snapshots = new Set<string>();
+    const destinations = new Set<string>();
 
     const resolvedDestinationRoot = await resolveDestinationRootForTest(srcRoot);
     const ctx: VbaComparisonContext = {
@@ -73,13 +81,18 @@ describe("compareSourceAgainstBinary transient DCOM/CLR retry on focused high-bu
       runVbaManager: async (req) => {
         exportCalls += 1;
         timeoutsObserved.push(req.timeoutMs);
-        if (exportCalls === 1) {
+        if (!req.accessPath || req.accessPath === accessPath) throw new Error("Expected a copy");
+        snapshots.add(req.accessPath);
+        destinations.add(req.destinationRoot);
+        expect(await readFile(req.accessPath, "utf8")).toBe("fake-accdb-bytes");
+        await writeFile(req.accessPath, "runner mutation");
+        if (exportCalls === 1 || !recover) {
           return {
-            exitCode: null,
+            exitCode,
             stdout: "",
-            stderr: "",
-            durationMs: req.timeoutMs,
-            timedOut: true,
+            stderr: `export failure ${exportCalls}`,
+            durationMs: exitCode === null ? req.timeoutMs : 40,
+            timedOut: exitCode === null,
           };
         }
         await mkdir(join(req.destinationRoot, "classes"), { recursive: true });
@@ -104,14 +117,28 @@ describe("compareSourceAgainstBinary transient DCOM/CLR retry on focused high-bu
       realFs,
     );
 
-    expect(exportCalls).toBe(2);
-    // Initial preflight + orphan reap after Attempt 1 timed out
-    expect(preflightCalls).toBe(2);
+    expect(exportCalls).toBe(attempts);
+    expect(snapshots.size).toBe(attempts);
+    expect(destinations.size).toBe(attempts);
+    expect(await readFile(accessPath, "utf8")).toBe("fake-accdb-bytes");
+    for (const path of [...snapshots, ...destinations]) {
+      await expect(readFile(path)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    expect(preflightCalls).toBe(attempts + Number(!recover && exitCode === null));
     // Attempt 1 leaves headroom for Attempt 2 instead of consuming the entire 240s budget
     expect(timeoutsObserved[0]).toBeLessThanOrEqual(135_000);
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBe(recover);
     if (result.ok) {
       expect(result.data.actionableOk).toBe(true);
+    } else if (exitCode === null) {
+      expect(result.error).toMatchObject({
+        code: "VBA_MANAGER_TIMEOUT",
+        retryable: true,
+        details: { phase: "export", moduleNames: ["Issue1817Class"] },
+      });
+    } else {
+      expect(result.error.code).toBe("VBA_MANAGER_FAILED");
+      expect(result.error.message).toContain(`exit code ${exitCode}: export failure ${attempts}`);
     }
   });
 });

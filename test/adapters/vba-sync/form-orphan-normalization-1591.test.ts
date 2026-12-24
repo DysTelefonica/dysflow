@@ -4,7 +4,11 @@ import {
   VbaModulesAdapter,
   type VbaModulesOrchestrator,
 } from "../../../src/adapters/vba-sync/vba-modules-adapter.js";
-import { successResult } from "../../../src/core/contracts/index.js";
+import {
+  createDysflowError,
+  failureResult,
+  successResult,
+} from "../../../src/core/contracts/index.js";
 import type { ComparisonFileSystemPort } from "../../../src/core/services/vba-source-comparison.js";
 import { runNoopPreflightCleanup } from "../../_helpers/noop-preflight-cleanup.js";
 
@@ -66,6 +70,47 @@ async function auditDocumentSources(options: {
 }
 
 describe("Access form orphan normalization (#1591)", () => {
+  it("matches re-cased VBE identifiers to code rather than the same-stem layout", async () => {
+    const binaryName = "formgestionRIESGOS";
+    const { orphans } = await auditDocumentSources({
+      binaryName,
+      documentModules: [formSourceName.toUpperCase()],
+      kind: "form",
+      sourceEntries: [`${formSourceName}.form.txt`, `${formSourceName}.cls`],
+      sourceName: formSourceName,
+    });
+    expect(orphans).toContainEqual(
+      expect.objectContaining({
+        moduleName: binaryName,
+        isOrphan: false,
+        sourcePath: resolve(root, "forms", `${formSourceName}.cls`),
+      }),
+    );
+    expect(orphans.filter((entry) => entry.isOrphan).map((entry) => entry.moduleName)).toEqual([
+      "__dysflow_inline__",
+    ]);
+  });
+
+  it("returns VBE enumeration diagnostics instead of inventing disk-only orphans", async () => {
+    const failure = failureResult(
+      createDysflowError("VBA_MANAGER_TIMEOUT", "VBE unavailable", {
+        details: { stderr: "enumeration timed out" },
+      }),
+    );
+    const orchestrator = {
+      executeMappedTool: async () => failure,
+    } as unknown as VbaModulesOrchestrator;
+    const result = await new VbaModulesAdapter(orchestrator).execute("vba_orphan_audit", {});
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "VBA_MANAGER_TIMEOUT",
+        message: "VBE unavailable",
+        details: { stderr: "enumeration timed out" },
+      },
+    });
+  });
+
   it("pairs a binary form with its prefixed document-module source", async () => {
     const data = await auditDocumentSources({
       binaryName: "FormGestionRiesgos",
