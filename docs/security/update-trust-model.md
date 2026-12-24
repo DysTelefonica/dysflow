@@ -180,6 +180,13 @@ child process (see env sandbox below).
 
 ## PowerShell spawn trust model
 
+The manager writes its operation ID to each marker. In
+`src/adapters/vba-sync/vba-sync-adapter.ts`, the reader checks that ID before registration,
+progress delivery or cleanup. A conflicting marker invalidates the cached owner. If cancellation
+removes the marker, a timeout can still use a complete PID and start time previously observed
+for this run. The process name and start time must also pass the live ownership checks.
+See `test/adapters/vba-sync/vba-sync-adapter-owned-access-reap-1911.test.ts`.
+
 All PowerShell (and Access runner) processes are launched through
 `spawnPowerShellProcess` in `src/core/runner/powershell-executor.ts`.
 

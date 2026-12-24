@@ -30,7 +30,7 @@ import {
   InMemoryAccessOperationRegistry,
 } from "../../../src/core/operations/access-operation-registry.js";
 
-const markerReadFailure = vi.hoisted(() => ({ path: "", code: "", readsLeft: 0 }));
+const markerReadFailure = vi.hoisted(() => ({ path: "", code: "", readsLeft: 0, invalid: false }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -38,6 +38,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...actual,
     readFile: new Proxy(actual.readFile, {
       apply(read, receiver, args) {
+        if (args[0] === markerReadFailure.path && markerReadFailure.invalid) {
+          markerReadFailure.invalid = false;
+          return Promise.resolve("null");
+        }
         if (args[0] === markerReadFailure.path && markerReadFailure.readsLeft > 0) {
           markerReadFailure.readsLeft--;
           return Promise.reject(
@@ -73,6 +77,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.assign(markerReadFailure, { path: "", code: "", readsLeft: 0, invalid: false });
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -206,6 +211,57 @@ describe("test_vba marker sharing violations (#2028)", () => {
 });
 
 describe("test_vba progress in the operation registry (#1990)", () => {
+  it("logs a failed notification and still delivers later progress exactly once", async () => {
+    const registry = new InMemoryAccessOperationRegistry();
+    const diagnostics = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const executor: VbaManagerExecutor = async (request) => {
+      await writeMarker(request, RUN.length);
+      return exited(passingStdout());
+    };
+    const progress: number[] = [];
+    try {
+      const result = await createAdapter(registry, executor).execute(
+        "test_vba",
+        { proceduresJson: PROCEDURES_JSON },
+        {
+          onProgress: (completed) => {
+            progress.push(completed);
+            if (completed === 1) throw new Error("notification failed");
+          },
+        },
+      );
+      expect(result.ok).toBe(true);
+      expect(progress).toEqual([1, 2, 3]);
+      expect(diagnostics).toHaveBeenCalledWith(expect.stringContaining("progress-callback] Error"));
+    } finally {
+      diagnostics.mockRestore();
+    }
+  });
+
+  it("recovers from a non-object marker when a complete BOM-prefixed marker arrives", async () => {
+    const registry = new InMemoryAccessOperationRegistry();
+    const executor: VbaManagerExecutor = async (request) => {
+      if (!request.operationFile) throw new Error("missing operation file");
+      await mkdir(dirname(request.operationFile), { recursive: true });
+      markerReadFailure.path = request.operationFile;
+      markerReadFailure.invalid = true;
+      await waitFor(async () => (markerReadFailure.invalid ? undefined : true));
+      await writeMarker(request, RUN.length);
+      const observed = await waitFor(async () => {
+        const record = await registry.get(request.operationId ?? "");
+        return record && progressOf(record)?.completed === RUN.length ? record : undefined;
+      });
+      expect(observed.accessPid).toBe(ACCESS_PID);
+      expect(progressOf(observed)?.results.map((test) => test.procedure)).toEqual(PLAN);
+      return exited(passingStdout());
+    };
+    const result = await createAdapter(registry, executor).execute("test_vba", {
+      proceduresJson: PROCEDURES_JSON,
+    });
+    expect(result.ok).toBe(true);
+    expect(await registry.listRecent()).toEqual([]);
+  });
+
   it("updates the running record after each test with increasing completed and pass/fail counts", async () => {
     const registry = new InMemoryAccessOperationRegistry();
     const seen: Array<{ status: string; accessPid: number | null; progress: TestProgress }> = [];
@@ -312,6 +368,25 @@ describe("test_vba partial results survive a run cut short (#1990)", () => {
       ["Test_Two", false],
     ]);
     expect((result.error.details as { testProgress?: TestProgress }).testProgress).toEqual(kept);
+  });
+
+  it("does not publish another operation's progress or PID on timeout", async () => {
+    const registry = new InMemoryAccessOperationRegistry();
+    const executor: VbaManagerExecutor = async (request) => {
+      await writeMarker({ ...request, operationId: "another-operation" }, 2);
+      return exited("", { exitCode: null, timedOut: true });
+    };
+    const progress: number[] = [];
+    const result = await createAdapter(registry, executor).execute(
+      "test_vba",
+      { proceduresJson: PROCEDURES_JSON },
+      { onProgress: (completed) => progress.push(completed) },
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "VBA_MANAGER_TIMEOUT" } });
+    expect(progress).toEqual([]);
+    const record = await onlyRecord(registry);
+    expect(record.accessPid).toBeNull();
+    expect(progressOf(record)).toBeUndefined();
   });
 
   it("keeps the finished tests when the run times out", async () => {
