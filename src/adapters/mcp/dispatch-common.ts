@@ -744,10 +744,7 @@ export function writesDisabled(
  * each call site re-implementing the regex.
  */
 export type ValidationFailureKind =
-  | "conflicting-write-flags"
-  | "missing-required"
-  | "rejected-write-flag"
-  | "unknown-param";
+  "conflicting-write-flags" | "missing-required" | "rejected-write-flag" | "unknown-param";
 
 export type ValidationFailureEnrichment = {
   kind: ValidationFailureKind;
@@ -1596,8 +1593,7 @@ export function mcpSchemaFor(name: keyof typeof MCP_TOOL_SCHEMAS): JsonObjectSch
 }
 
 export type McpArgsJsonParseResult =
-  | { ok: true; value: unknown[] }
-  | { ok: false; message: string };
+  { ok: true; value: unknown[] } | { ok: false; message: string };
 
 export function parseMcpArgsJson(argsJson: string | undefined): McpArgsJsonParseResult {
   if (argsJson === undefined || argsJson.trim().length === 0) return { ok: true, value: [] };

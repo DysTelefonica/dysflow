@@ -86,10 +86,7 @@ export type AgentRemediation = {
 };
 
 export type StructuredRemediation =
-  | Remediation
-  | MigrationRemediation
-  | WorktreeConfigRemediation
-  | AgentRemediation;
+  Remediation | MigrationRemediation | WorktreeConfigRemediation | AgentRemediation;
 export type DiagnosticRemediation = string | StructuredRemediation;
 
 export function remediationForConfigMigration(input: {

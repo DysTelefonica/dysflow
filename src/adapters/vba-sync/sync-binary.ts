@@ -112,8 +112,7 @@ export type VbaVerifySummary = SyncVerifySummary;
  * to re-parse the full `VbaVerifyResult`.
  */
 export type SyncBinaryVerifyOutcome =
-  | { ok: true; summary: SyncVerifySummary }
-  | { ok: false; error: DysflowError };
+  { ok: true; summary: SyncVerifySummary } | { ok: false; error: DysflowError };
 
 /**
  * Per-chunk dispatch parameters. Forwarded verbatim to `runImportModules` /
@@ -217,10 +216,7 @@ export type SyncBinaryExecution = {
 
 /** Final recommendation emitted by step (5). */
 export type SyncBinaryRecommendation =
-  | "no_action"
-  | "import_to_binary"
-  | "export_to_source"
-  | "manual_merge";
+  "no_action" | "import_to_binary" | "export_to_source" | "manual_merge";
 
 /** The full result envelope (matches the issue #809 spec shape). */
 export type SyncBinarySuccessResult = {

@@ -46,12 +46,7 @@ import { type BoundingBox, parseBoundingBox } from "./form-ui-geometry.js";
 // ---------------------------------------------------------------------------
 
 export type AlignEdge =
-  | "left"
-  | "right"
-  | "top"
-  | "bottom"
-  | "center-horizontal"
-  | "center-vertical";
+  "left" | "right" | "top" | "bottom" | "center-horizontal" | "center-vertical";
 
 export type DistributeAxis = "horizontal" | "vertical";
 
