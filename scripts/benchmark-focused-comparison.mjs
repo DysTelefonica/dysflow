@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join, resolve } from "node:path";
-import ts from "typescript";
+import ts from "typescript-js-api";
 
 // Compile checkout sources in memory rather than measuring a possibly stale dist.
 const src = new URL("../src/", import.meta.url).href;
