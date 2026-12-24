@@ -2997,6 +2997,7 @@ function Complete-AccessSessionClose {
     )
 
     $closeResult = $null
+    $closeThrew = $false
     if ($Session) {
         # #1911: close and restore the database the session actually opened. test_vba opens
         # a sandbox copy, so the source .accdb must not be the target of the close.
@@ -3007,7 +3008,12 @@ function Complete-AccessSessionClose {
         $closeArgs = @{ Session = $Session; AccessPath = $closePath; Password = $Password }
         if ($KillPidAction)  { $closeArgs['KillPidAction']  = $KillPidAction }
         if ($LockFileAction) { $closeArgs['LockFileAction'] = $LockFileAction }
-        try { $closeResult = Close-AccessDatabase @closeArgs } catch { Write-Debug "Diagnostics: $_" }
+        try {
+            $closeResult = Close-AccessDatabase @closeArgs
+        } catch {
+            # An exception is not a classified Quit result. Never infer a saved edit or rollback.
+            $closeThrew = $true
+        }
         # #1911: the sandbox can only be deleted once Access released it.
         if ($Session.PSObject.Properties['SandboxPath'] -and $Session.SandboxPath) {
             Remove-TestSandbox -SandboxPath ([string]$Session.SandboxPath)
@@ -3023,14 +3029,19 @@ function Complete-AccessSessionClose {
     $depth = $pending.Depth
     $exitCode = $null
     $quitFailed = $null -ne $closeResult -and $closeResult.PSObject.Properties['QuitFailed'] -and [bool]$closeResult.QuitFailed
-    if ($quitFailed) {
-        $editSaved = $false
-        if ($Session.PSObject.Properties['CanonicalSession'] -and $Session.CanonicalSession -and
-            $Session.CanonicalSession.PSObject.Properties['EditSaved']) {
-            $editSaved = [bool]$Session.CanonicalSession.EditSaved
+    if ($closeThrew -or $quitFailed) {
+        if ($closeThrew) {
+            $closeFailure = "Access session close failed. Verify the target before retrying; changes may already be saved."
+            $exitCode = 1
+        } else {
+            $editSaved = $false
+            if ($Session.PSObject.Properties['CanonicalSession'] -and $Session.CanonicalSession -and
+                $Session.CanonicalSession.PSObject.Properties['EditSaved']) {
+                $editSaved = [bool]$Session.CanonicalSession.EditSaved
+            }
+            $closeFailure = "Access Quit failed during close ({0}: {1}); edit saved: {2}." -f
+                $closeResult.QuitErrorCode, $closeResult.QuitErrorMessage, $editSaved.ToString().ToLowerInvariant()
         }
-        $closeFailure = "Access Quit failed during close ({0}: {1}); edit saved: {2}." -f
-            $closeResult.QuitErrorCode, $closeResult.QuitErrorMessage, $editSaved.ToString().ToLowerInvariant()
 
         $ok = if ($result -is [System.Collections.IDictionary]) { $result['ok'] }
               elseif ($null -ne $result -and $result.PSObject.Properties['ok']) { $result.ok }
@@ -3044,6 +3055,12 @@ function Complete-AccessSessionClose {
             } elseif ($null -ne $errorObject -and $errorObject.PSObject.Properties['message']) {
                 $errorObject.message = [string]$errorObject.message + " | close: " + $closeFailure
             }
+        } elseif ($closeThrew) {
+            $result = [ordered]@{
+                ok    = $false
+                error = [ordered]@{ code = "ACCESS_SESSION_CLOSE_FAILED"; message = $closeFailure }
+            }
+            $depth = [Math]::Max($depth, 6)
         } elseif (-not $closeResult.QuitFailureTolerated) {
             $result = [ordered]@{
                 ok    = $false

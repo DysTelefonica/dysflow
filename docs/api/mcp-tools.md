@@ -6,6 +6,17 @@ The transport strategy lives in [MCP protocol](../mcp-protocol.md). Copy-pasteab
 
 [Back to README](../../README.md)
 
+## Access session close errors
+
+When `Close-AccessDatabase` throws before returning a close outcome, the PowerShell manager
+replaces deferred success with `ACCESS_SESSION_CLOSE_FAILED` and exits with code 1. An existing
+operation error keeps its code and gains a close diagnostic. Check the target before retrying:
+this failure does not prove that earlier writes rolled back.
+
+This is the manager's single terminal result, not a new MCP transport error. See
+`Complete-AccessSessionClose` in `scripts/dysflow-vba-manager.ps1` and the guarded contracts in
+`scripts/tests/dysflow-vba-manager-close-1917.Tests.ps1`.
+
 ## Large results
 
 A result larger than 16 KiB is published once, in `structuredContent`. Its `content[0].text` becomes a bounded summary (`src/adapters/mcp/response-envelope.ts`).
