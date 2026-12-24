@@ -16,8 +16,7 @@ export type ResultContractViolationDiagnostic = {
 };
 
 export type ResultValidationOutcome =
-  | { ok: true }
-  | { ok: false; diagnostic: ResultContractViolationDiagnostic };
+  { ok: true } | { ok: false; diagnostic: ResultContractViolationDiagnostic };
 
 export function resolveResultValidationPolicy(
   policy?: ResultValidationPolicy,

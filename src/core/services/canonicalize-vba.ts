@@ -701,8 +701,7 @@ function parseStatements(
 // ---------------------------------------------------------------------------
 
 type ContinuationDetection =
-  | { kind: "with-marker"; hasTrailingComment: boolean }
-  | { kind: "without-marker" };
+  { kind: "with-marker"; hasTrailingComment: boolean } | { kind: "without-marker" };
 
 /**
  * A line contains a continuation marker when the line includes a `_`

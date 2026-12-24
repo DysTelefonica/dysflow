@@ -33,10 +33,7 @@ type LayoutKey = (typeof LAYOUT_KEYS)[number];
 // ---------------------------------------------------------------------------
 
 export type FormDriftKind =
-  | "controlAdded"
-  | "controlRemoved"
-  | "propertyChanged"
-  | "layoutBoundsChanged";
+  "controlAdded" | "controlRemoved" | "propertyChanged" | "layoutBoundsChanged";
 
 /** A pair of [oldValue, newValue] for a single layout-key. */
 export type LayoutBoundPair = readonly [oldValue: string, newValue: string];

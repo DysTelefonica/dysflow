@@ -679,8 +679,7 @@ function validateTestProceduresJson(proceduresJson: string): OperationResult<str
  * parse time, so the per-atom matcher stays allocation-free.
  */
 type TestFilterParts =
-  | { kind: "name_or_tag"; parts: readonly string[] }
-  | { kind: "tag_only"; tag: string };
+  { kind: "name_or_tag"; parts: readonly string[] } | { kind: "tag_only"; tag: string };
 
 /**
  * Parse the `filter` parameter into its matching form.

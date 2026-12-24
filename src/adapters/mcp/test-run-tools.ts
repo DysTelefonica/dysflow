@@ -40,9 +40,7 @@ const READ_ATTEMPTS = 3;
 const READ_RETRY_MS = 50;
 
 type RunRead =
-  | { kind: "found"; view: TestRunView }
-  | { kind: "gone" }
-  | { kind: "unreadable"; reason: string };
+  { kind: "found"; view: TestRunView } | { kind: "gone" } | { kind: "unreadable"; reason: string };
 
 /**
  * Read a run, retrying a state that cannot be read for a moment. A run is

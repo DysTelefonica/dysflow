@@ -227,13 +227,7 @@ export type AccessVbaRequest = {
 };
 
 export type LinkClassification =
-  | "alreadyLocal"
-  | "plannedRelink"
-  | "ambiguous"
-  | "unresolved"
-  | "cycle"
-  | "applied"
-  | "removed";
+  "alreadyLocal" | "plannedRelink" | "ambiguous" | "unresolved" | "cycle" | "applied" | "removed";
 
 export type RelinkDirectoryLinkResult = {
   database: string;

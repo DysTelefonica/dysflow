@@ -17,10 +17,7 @@ export type TestVbaProgressResult = {
 };
 
 export type TestVbaPhase =
-  | "preparing_sandbox"
-  | "compiling_sandbox"
-  | "running_tests"
-  | "completed";
+  "preparing_sandbox" | "compiling_sandbox" | "running_tests" | "completed";
 
 export type TestVbaProgress = {
   /** Issue #2046 — lifecycle phase of Run-Tests when reported by the marker. */

@@ -281,8 +281,7 @@ function withPostgresDiagnostics(
 }
 
 type ProcedureSourceResolution =
-  | { ok: true; source: string | undefined; file?: string }
-  | { ok: false; response: McpToolResult };
+  { ok: true; source: string | undefined; file?: string } | { ok: false; response: McpToolResult };
 
 type BinaryModulesResolution =
   | { ok: true; modules: readonly Record<string, unknown>[] }
