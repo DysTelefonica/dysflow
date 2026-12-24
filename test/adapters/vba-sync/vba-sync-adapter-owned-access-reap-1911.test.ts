@@ -54,7 +54,7 @@ function processTable() {
 
 function executorRecording(
   result: { timedOut: boolean; exitCode: number | null; stdout?: string },
-  marker: { accessPid?: number; processStartTime?: string } = {
+  marker: { accessPid?: number; processStartTime?: string; operationId?: string | undefined } = {
     accessPid: OWN_PID,
     processStartTime: START,
   },
@@ -125,6 +125,26 @@ const PASSING_RUN = `DYSFLOW_RESULT ${JSON.stringify({
 })}`;
 
 describe("test_vba reaps the Access its own run recorded (#1911)", () => {
+  it.each(["another-operation", "", undefined])(
+    "does not reap a matching PID with invalid operation ID %s",
+    async (operationId) => {
+      const registry = new InMemoryAccessOperationRegistry();
+      const table = processTable();
+      const executor = executorRecording(
+        { timedOut: true, exitCode: null },
+        { operationId, accessPid: OWN_PID, processStartTime: START },
+      );
+      const result = await createService({ registry, table, executor }).execute(
+        "test_vba",
+        TEST_PLAN,
+      );
+      expect(result).toMatchObject({ ok: false, error: { code: "VBA_MANAGER_TIMEOUT" } });
+      expect(table.killed).toEqual([]);
+      expect(table.processes.has(OWN_PID)).toBe(true);
+      expect(table.processes.has(FOREIGN_PID)).toBe(true);
+    },
+  );
+
   it("timeout: kills the recorded Access and reports it, leaving every other Access alone", async () => {
     const registry = new InMemoryAccessOperationRegistry();
     const table = processTable();

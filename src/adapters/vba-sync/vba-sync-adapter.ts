@@ -1299,14 +1299,15 @@ export class VbaSyncAdapter implements VbaSyncPort {
     progress?: TrackedOperationProgress,
   ): Promise<RunOwnedAccessReapResult | undefined> {
     if (operation === undefined || this.operationRegistry === undefined) return undefined;
-    let marker = await readVbaManagerOperationMarker(operation.operationFile);
+    const finalMarker = await readVbaManagerOperationMarker(operation);
+    let marker: VbaManagerOperationMarker = finalMarker ?? {};
     // Cancellation may remove the final marker. Only fall back to a complete
     // identity observed together for this operation. The reap still verifies
     // the live process name and start time before any termination.
     if (
       update.status === "timed_out" &&
       marker.accessPid === undefined &&
-      (marker.operationId === undefined || marker.operationId === operation.operationId) &&
+      finalMarker !== null &&
       progress?.observedOwner
     ) {
       marker = { ...marker, ...progress.observedOwner };
@@ -1405,7 +1406,9 @@ export class VbaSyncAdapter implements VbaSyncPort {
     let recordedPid: number | undefined;
     let lastWriteMs = Date.now();
     const poll = async (): Promise<void> => {
-      const marker = await readVbaManagerOperationMarker(operation.operationFile);
+      const observed = await readVbaManagerOperationMarker(operation);
+      if (observed === null) progress.observedOwner = undefined;
+      const marker: VbaManagerOperationMarker = observed ?? {};
       if (operation.record.metadata.toolName === "test_vba" && marker.accessPid !== undefined) {
         progress.observedOwner =
           marker.operationId === operation.operationId && marker.processStartTime
@@ -1458,8 +1461,8 @@ export class VbaSyncAdapter implements VbaSyncPort {
   ): Promise<void> {
     if (operation === undefined || this.operationRegistry === undefined) return;
     try {
-      const marker = await readVbaManagerOperationMarker(operation.operationFile);
-      if (marker.accessPid === undefined) return;
+      const marker = await readVbaManagerOperationMarker(operation);
+      if (marker?.accessPid === undefined) return;
       await this.operationRegistry.update(operation.operationId, {
         accessPid: marker.accessPid,
         processStartTime: marker.processStartTime ?? null,
@@ -2077,15 +2080,16 @@ function sanitizeRunnerFailureStdout(stdout: string, secrets: readonly string[])
     .join("\n");
 }
 
+// A conflicting identity (null) must never trigger the missing-file ({}) owner fallback.
 async function readVbaManagerOperationMarker(
-  operationFile: string,
-): Promise<VbaManagerOperationMarker> {
+  operation: TrackedVbaManagerOperation,
+): Promise<VbaManagerOperationMarker | null> {
   // A concurrent Windows writer can briefly deny sharing. Keep retries well
   // below the normal marker poll interval and still log an unrecovered error.
   for (const retryDelayMs of [20, 40, 0]) {
     try {
-      const raw = await readFile(operationFile, "utf8");
-      return parseVbaManagerOperationMarker(raw);
+      const raw = await readFile(operation.operationFile, "utf8");
+      return parseVbaManagerOperationMarker(raw, operation.operationId);
     } catch (err) {
       if (hasFileErrorCode(err, "ENOENT")) return {};
       if (retryDelayMs > 0 && hasFileErrorCode(err, "EBUSY")) {
@@ -2099,17 +2103,21 @@ async function readVbaManagerOperationMarker(
   return {};
 }
 
-function parseVbaManagerOperationMarker(raw: string): VbaManagerOperationMarker {
+function parseVbaManagerOperationMarker(
+  raw: string,
+  expectedOperationId: string,
+): VbaManagerOperationMarker | null {
   try {
     // Issue #1990 — Windows PowerShell 5.1 writes `Set-Content -Encoding UTF8`
     // with a byte-order mark, which JSON.parse rejects. Unstripped, every
     // marker the packaged runner wrote parsed as empty and its PID was lost.
     const parsed = JSON.parse(raw.replace(/^\uFEFF/, "")) as unknown;
     if (!isRecord(parsed)) return {};
+    if (parsed.operationId !== expectedOperationId) return null;
     const accessPid = typeof parsed.accessPid === "number" ? parsed.accessPid : undefined;
     const processStartTime = stringValue(parsed.processStartTime);
     return {
-      operationId: stringValue(parsed.operationId),
+      operationId: expectedOperationId,
       accessPid,
       processStartTime,
       progress: parsed.progress,
