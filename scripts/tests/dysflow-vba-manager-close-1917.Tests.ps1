@@ -102,6 +102,35 @@ Describe "vba-manager top-level close outcome (#1917)" {
         $script:PendingDysflowResult = $null
     }
 
+    It "rejects deferred success when close throws (saved: <Saved>)" -ForEach @(
+        @{ Saved = $false }
+        @{ Saved = $true }
+    ) {
+        function Close-AccessDatabase { throw "private fixture detail" }
+        $session = New-ManagerSession -QuitHResult $null -EditSaved $Saved
+        $run = Invoke-OperationThenClose -OperationResult ([ordered]@{ ok = $true }) -Session $session
+
+        $run.Lines.Count | Should -Be 1
+        $run.Payloads[0].ok | Should -BeFalse
+        $run.Payloads[0].error.code | Should -Be "ACCESS_SESSION_CLOSE_FAILED"
+        $run.Lines[0] | Should -Not -Match "private fixture detail"
+        $run.ExitCode | Should -Be 1
+    }
+
+    It "preserves the original error and reports exceptional close once" {
+        function Close-AccessDatabase { throw "private fixture detail" }
+        $session = New-ManagerSession -QuitHResult $null -EditSaved $false
+        $failed = [ordered]@{ ok = $false; error = [ordered]@{ code = "VBA_MANAGER_FAILED"; message = "Save failed" } }
+        $run = Invoke-OperationThenClose -OperationResult $failed -Session $session
+
+        $run.Lines.Count | Should -Be 1
+        $run.Payloads[0].ok | Should -BeFalse
+        $run.Payloads[0].error.code | Should -Be "VBA_MANAGER_FAILED"
+        $run.Payloads[0].error.message | Should -Match "^Save failed \| close: .*session"
+        $run.Lines[0] | Should -Not -Match "private fixture detail"
+        $run.ExitCode | Should -Be 1
+    }
+
     It "Close-AccessDatabase returns the close result, reporting the Quit failure" {
         $session = New-ManagerSession -QuitHResult $script:RpcUnavailable -EditSaved $false
 
