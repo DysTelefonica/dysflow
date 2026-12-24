@@ -11,6 +11,9 @@ with `pnpm-lock.yaml` and `--frozen-lockfile` stabilising CI in practice, the
 lockfile). `@types/node` uses a tilde range (`~22.19.0`) to allow patch-only
 updates on the Node typings.
 
+An alias such as `npm:typescript@6.0.3` must name an exact version too. `typescript-js-api` uses one
+because TypeScript 7 no longer exposes the JavaScript compiler API that the architecture scripts need.
+
 ## How to update
 
 1. Bump the version in `package.json` and run `pnpm install --lockfile-only`.

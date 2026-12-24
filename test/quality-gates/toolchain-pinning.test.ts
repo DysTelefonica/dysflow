@@ -26,6 +26,8 @@ const TILDE_EXEMPT = new Set(["@types/node"]);
 
 /** Exact semver, optionally with a pre-release/build suffix. No range operators. */
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+/** pnpm alias (`npm:<package>@<version>`); the aliased version must itself be exact. */
+const ALIAS_PREFIX = /^npm:(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+@/;
 /** Tilde-pinned exact semver (allowed only for the exempt packages). */
 const TILDE_VERSION = /^~\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
@@ -56,7 +58,7 @@ function collectViolations(deps: Record<string, string> | undefined): string[] {
       }
       continue;
     }
-    if (!EXACT_VERSION.test(version)) {
+    if (!EXACT_VERSION.test(version.replace(ALIAS_PREFIX, ""))) {
       violations.push(`${name}: "${version}" (must be an exact pin, e.g. "1.2.3")`);
     }
   }
@@ -80,6 +82,14 @@ describe("toolchain exact-pinning guard (CI required)", () => {
       violations,
       `devDependencies must be exact-pinned (only ${[...TILDE_EXEMPT].join(", ")} may use a tilde range) per docs/dev/toolchain-pinning.md. Offenders:\n  ${violations.join("\n  ")}`,
     ).toEqual([]);
+  });
+
+  it("accepts an aliased package only when its version is exact", () => {
+    expect(collectViolations({ alias: "npm:typescript@6.0.3", scoped: "npm:@a/b@1.2.3" })).toEqual(
+      [],
+    );
+    for (const version of ["npm:typescript@^6.0.3", "npm:typescript@~6.0.3", "npm:typescript"])
+      expect(collectViolations({ alias: version }), version).toHaveLength(1);
   });
 
   it("keeps the tilde exemption narrow: @types/node is the only allowed tilde range", () => {
