@@ -55,12 +55,7 @@ const sourceContract = {
 };
 
 type Kind =
-  | "add-control"
-  | "move-control"
-  | "rename-control"
-  | "set-property"
-  | "delete-control"
-  | "note";
+  "add-control" | "move-control" | "rename-control" | "set-property" | "delete-control" | "note";
 
 const op = (
   kind: Kind,

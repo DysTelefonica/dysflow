@@ -198,6 +198,10 @@ as soon as Access opens, and `updatedAt` follows each marker change (#1990).
 A transient Windows sharing violation (`EBUSY`) on marker reads is retried
 briefly; persistent and unrelated I/O errors remain in diagnostics (#2028).
 
+The VBA manager adapter accepts PID and progress evidence only from marker objects whose
+`operationId` exactly matches the tracked operation. A missing or mismatched ID cannot
+authorize process cleanup or supply another run's test results.
+
 A `test_vba` record also carries `metadata.testProgress`:
 `{ total, completed, passed, failed, currentTest, results[] }`. Each
 `results[]` entry is `{ procedure, ok, durationMs?, error? }` for a finished

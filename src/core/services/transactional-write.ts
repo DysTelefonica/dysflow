@@ -57,8 +57,7 @@ export type TransactionalFileSystemPort = {
 };
 
 export type TransactionalExecuteResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: DysflowError };
+  { ok: true; data: T } | { ok: false; error: DysflowError };
 
 export type TransactionalVerifyResult = { ok: true } | { ok: false; error: DysflowError };
 

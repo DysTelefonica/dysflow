@@ -19,8 +19,7 @@ import {
 import { successResult } from "../../../../core/contracts/index.js";
 
 export type McpAcceptanceProbeResult =
-  | { status: "pass"; message: string }
-  | { status: "fail" | "unavailable"; message: string };
+  { status: "pass"; message: string } | { status: "fail" | "unavailable"; message: string };
 
 export type McpAcceptanceProbe = {
   responseSchema(): Promise<McpAcceptanceProbeResult>;

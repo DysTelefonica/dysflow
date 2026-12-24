@@ -308,9 +308,7 @@ export type SchemaIndexCatalog = {
 };
 
 export type ToolSchemaCatalogView =
-  | ToolSchemaCatalog
-  | CompactToolSchemaCatalog
-  | SchemaIndexCatalog;
+  ToolSchemaCatalog | CompactToolSchemaCatalog | SchemaIndexCatalog;
 
 /**
  * Top-level catalog shape. The `projectId` field echoes the input so a

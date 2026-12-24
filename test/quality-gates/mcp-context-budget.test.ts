@@ -85,11 +85,7 @@ describe("MCP context budget helpers", () => {
 describe("MCP context budget baseline invariants (#1531)", () => {
   /** The exact metrics these invariants depend on; a literal key union keeps them required. */
   type MeasuredView =
-    | "getCapabilities"
-    | "getCapabilitiesCompact"
-    | "schemaFull"
-    | "schemaCompact"
-    | "schemaIndex";
+    "getCapabilities" | "getCapabilitiesCompact" | "schemaFull" | "schemaCompact" | "schemaIndex";
 
   const readBaseline = async () =>
     JSON.parse(await readFile("scripts/baselines/mcp-context-budget.json", "utf8")) as {

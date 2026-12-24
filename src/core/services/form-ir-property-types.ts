@@ -293,8 +293,7 @@ export const RAW_TOGGLE_PROPERTY_NAMES: ReadonlySet<string> = new Set([
  * thrown envelope).
  */
 export type FormPropertyValidation =
-  | { kind: FormPropertyType; actualKind: string }
-  | { kind: "unknown" };
+  { kind: FormPropertyType; actualKind: string } | { kind: "unknown" };
 
 /**
  * Pre-validate a property value against its expected type. Pure.
