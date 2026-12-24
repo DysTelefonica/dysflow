@@ -1,5 +1,70 @@
 # Changelog
 
+## [v4.8.13] - 2026-12-24
+
+### Changes
+
+- test(toolchain): accept aliases pinned to an exact version
+- test(sync): cover critical recovery branches and add a selective mutation check
+- chore(deps-dev): keep the TypeScript 6 API for the architecture checks
+- style: apply Biome 2.6.11 formatting and align its schema
+- test(sync): pin cached Access owner reuse against foreign markers
+- fix(sync): reject foreign operation markers before progress and process cleanup
+- fix(manager): reject deferred success when Access session close throws
+- chore(deps-dev): bump typescript from 6.0.3 to 7.1.2
+- docs: resolve CodeGraph queries against the selected worktree
+- refactor(core): share form rendering and VBA declaration primitives
+- chore(deps-dev): bump vite from 8.4.3 to 8.4.4
+- chore(deps): bump @modelcontextprotocol/sdk from 1.32.2 to 1.32.3
+- chore(deps): bump softprops/action-gh-release from 3.0.6 to 3.1.0
+- chore(deps): bump github/codeql-action/init from 4.39.6 to 4.39.7
+- chore(deps): bump github/codeql-action/analyze from 4.39.6 to 4.39.7
+- test: distinguish runtime result writers from Pester doubles
+- ci: require unit coverage and guarded Windows Pester checks
+- test(transactions): verify the Node reader across a partial chunk
+- perf(transactions): stream binary integrity checks with bounded memory
+- test(compare): pin per-tree retention limits and document concurrent edits
+- perf(compare): reuse selected VBA source text within a focused check
+- refactor(architecture): remove runtime cycles and isolate comparison types
+- refactor(diagnostics): share doctor metadata without importing CLI from MCP
+- docs(sync): separate ownership map evidence paragraphs
+- refactor(sync): centralize staged import decisions and batch slicing
+- fix(export): preserve the validated destination across binary staging
+- fix(import): share directory selection between preview and execution
+- fix(test-vba): enforce independent run and stall deadlines outside the worker
+- test(mcp): check orphan cleanup guidance against the live input schema
+- docs(mcp): fit the orphan cleanup summary within the context budget
+- fix(mcp): recheck Access write locks after operation state changes
+- fix(test-vba): identify the detached run holding Access during teardown
+- test(vba): assert exact source text across module encodings
+- fix(compare): preserve VBA literals, unproven arguments and strict text differences
+- fix(mcp): keep recoverable I/O diagnostics off protocol stdout
+- fix(powershell): decode process output incrementally without duplicating progress
+- fix(test): preserve PowerShell spawn codes on unsafe stops
+- docs(release): record full local verification and publication prerequisites
+- fix(test): isolate verification and keep diagnostics from masking unsafe stops
+- fix(release): exclude local registries and verify documented skill targets
+- docs(sync): record integrity checks and review status
+- fix(import): preserve import failures when rollback is unconfirmed
+- fix(sync): preserve publication failure codes and detect torn writes
+- fix(runner): retry empty directory cleanup after partial release
+- fix(runner): pin lock directory identity for marker removal
+- fix(runner): guard linked locks and bind standalone renewal to lease markers
+- chore(deps-dev): bump vite from 8.4.1 to 8.4.3 (#2095)
+- chore(deps-dev): bump @biomejs/biome from 2.6.10 to 2.6.11
+- chore(deps-dev): bump typebox from 1.4.8 to 1.4.9 (#2096)
+- chore(deps-dev): bump @types/node from 26.6.11 to 26.6.12 (#2094)
+- chore(deps): bump softprops/action-gh-release from 3.0.5 to 3.0.6 (#2092)
+- chore(deps): bump github/codeql-action/analyze from 4.39.5 to 4.39.6 (#2091)
+- chore(deps): bump github/codeql-action/init from 4.39.5 to 4.39.6 (#2090)
+- fix(runner): bind lock renewal and release to each acquisition
+- docs(sync): record P0 review outcomes and remaining verification
+- fix(sync): stage directory imports as one transaction
+- fix(sync): publish transactional imports only after all batches verify
+- fix(sync): constrain directory selection across verification and writes
+
+
+
 ## [v4.8.12] - 2026-12-14
 
 ### Changes
