@@ -1,8 +1,10 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nodeTransactionalFileSystem } from "../../../src/adapters/vba-sync/node-transactional-file-system";
 import { VbaModulesAdapter } from "../../../src/adapters/vba-sync/vba-modules-adapter";
 import {
   type VbaManagerExecutor,
@@ -389,6 +391,57 @@ describe("VbaModulesAdapter — import_modules bulk by directory (#807 Feature 2
     expect(data.summary.chunks.planned).toBe(3);
     const sizes = captured.map((c) => c.moduleNames.length);
     expect(sizes.sort()).toEqual([2, 5, 5]);
+  });
+
+  it("reports the recoverable candidate and both failures when bulk rollback is blocked", async () => {
+    const accessPath = join(tmpRoot, "front.accdb");
+    await writeFile(accessPath, "original");
+    await writeFile(join(tmpRoot, "Main.bas"), validModule);
+    let candidate: string | undefined;
+    const adapter = buildAdapter(async (request) => {
+      candidate = request.accessPath;
+      if (!candidate || candidate === accessPath) throw new Error("Expected staged import");
+      await writeFile(candidate, "partial import");
+      return {
+        exitCode: 1,
+        stdout:
+          'DYSFLOW_RESULT {"ok":false,"error":{"code":"VBA_MODULE_NOT_FOUND","message":"Main missing"}}',
+        stderr: "",
+        durationMs: 1,
+        timedOut: false,
+      };
+    }, accessPath);
+    const cleanup = vi
+      .spyOn(nodeTransactionalFileSystem, "rm")
+      .mockRejectedValue(Object.assign(new Error("snapshot locked"), { code: "EBUSY" }));
+    try {
+      const result = await adapter.execute("import_modules", {
+        sourceDir: tmpRoot,
+        apply: true,
+        transactional: true,
+      });
+      const digest = createHash("sha256").update("original").digest("hex");
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "TRANSACTIONAL_ROLLBACK_FAILED",
+          details: {
+            stagingPath: candidate,
+            originalError: {
+              code: "VBA_MODULE_NOT_FOUND",
+              message: expect.stringContaining("Main missing"),
+            },
+            rollbackError: { code: "EBUSY", message: "snapshot locked" },
+          },
+        },
+        diagnostics: [{ source: "transactional", message: expect.stringContaining(digest) }],
+      });
+      expect(await readFile(accessPath, "utf8")).toBe("original");
+      if (!candidate) throw new Error("Expected recovery path");
+      expect(await readFile(candidate, "utf8")).toBe("partial import");
+    } finally {
+      cleanup.mockRestore();
+    }
   });
 
   it("onChunkError: abort — first chunk failure aborts all", async () => {

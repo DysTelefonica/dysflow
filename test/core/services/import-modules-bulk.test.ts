@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  createDysflowError,
+  failureResult,
+  successResult,
+} from "../../../src/core/contracts/index";
+import {
   type BulkImportInputs,
+  type BulkImportRunInput,
   buildBulkImportPlan,
   chunkArray,
   collectModuleNamesFromDirectory,
@@ -187,6 +193,77 @@ describe("collectModuleNamesFromDirectory (#807 Feature 2)", () => {
 });
 
 describe("runBulkImportByDirectory (#807 Feature 2)", () => {
+  function bulkRequest(
+    sourceDir: string,
+    runImportModules: BulkImportRunInput["runImportModules"],
+  ): BulkImportRunInput {
+    return {
+      sourceDir,
+      recursive: true,
+      filePattern: null,
+      includeTests: true,
+      includeForms: true,
+      chunkSize: 1,
+      onChunkError: "abort",
+      dryRun: false,
+      apply: true,
+      target: { destinationRoot: sourceDir },
+      mapping: { action: "Import", moduleNames: () => [], extra: () => ({}) },
+      runImportModules,
+    };
+  }
+
+  it.each([{ chunkSize: 0 }, { chunkSize: Number.NaN }, { onChunkError: "ignore" }])(
+    "rejects invalid bulk options without dispatch: %j",
+    async (options) => {
+      const request = bulkRequest(tmpdir(), async () => {
+        throw new Error("invalid requests must not dispatch");
+      });
+      const result = await runBulkImportByDirectory(Object.assign(request, options), noopFs);
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "INVALID_INPUT",
+          message: expect.stringContaining("chunkSize" in options ? "chunkSize" : "onChunkError"),
+        },
+      });
+    },
+  );
+
+  it("preserves completed durations and the failed chunk without dispatching later modules on abort", async () => {
+    const root = await mkdtemp(join(tmpdir(), "dysflow-bulk-abort-"));
+    try {
+      for (const name of ["A", "B", "C"]) await writeFile(join(root, `${name}.bas`), "");
+      const dispatched: unknown[] = [];
+      const error = { code: "VBA_MODULE_NOT_FOUND", message: "B missing" };
+      const request = bulkRequest(root, async ({ moduleNames }) => {
+        dispatched.push(moduleNames);
+        return dispatched.length === 1
+          ? successResult({ result: [{ module: "A", status: "ok", durationMs: 42 }] })
+          : failureResult(createDysflowError(error.code, error.message));
+      });
+      expect(await runBulkImportByDirectory(request, realFs)).toMatchObject({
+        ok: true,
+        data: {
+          modules: [
+            { module: "A", status: "ok", durationMs: 42, chunkIndex: 0 },
+            { module: "B", status: "error", error, chunkIndex: 1 },
+          ],
+          chunkFailures: [{ chunkIndex: 1, moduleNames: ["B"], error }],
+          summary: {
+            total: 3,
+            imported: 1,
+            errors: 1,
+            chunks: { planned: 3, applied: 1, failed: 1 },
+          },
+        },
+      });
+      expect(dispatched).toEqual([["A"], ["B"]]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("moduleNames provided is rejected with BULK_IMPORT_SOURCE_MISSING when sourceDir does not exist", async () => {
     // The adapter routes the bulk path only when moduleNames is empty AND
     // sourceDir is set. The adapter layer does NOT pass a populated
