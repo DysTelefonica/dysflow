@@ -44,6 +44,8 @@ The package does not copy MCP schemas. Runtime discovery remains `bootstrap({})`
 
 Dysflow separately owns the global Pi MCP entry in the resolved Pi agent directory. It uses the absolute installer-managed launcher and `directTools: false`.
 
+The entry carries no `type`: Pi infers stdio from `command` and rejects the OpenCode value `local`. `install` and `update` remove `type: "local"` from an existing managed entry (`src/cli/commands/install/mcp-configurator.ts`).
+
 The package has no `pi.mcp` field and ships no `mcp.json`, so it cannot add a duplicate MCP or override `mcp`, `mcp__dysflow`, or pi-mcp-adapter tools.
 
 ## Agent Directory Selection

@@ -105,6 +105,11 @@ export async function reconcilePiIntegration(
       entry.directTools = false;
       changed = true;
     }
+    // Earlier installers wrote this OpenCode-only value; Pi rejects the whole entry over it.
+    if (entry.type === "local") {
+      delete entry.type;
+      changed = true;
+    }
     if (changed) await writeJson(input.mcpConfigPath, root);
     return { status: changed ? "changed" : "unchanged", active: true };
   }
@@ -113,7 +118,6 @@ export async function reconcilePiIntegration(
     command: input.commandPath,
     args: ["mcp"],
     directTools: false,
-    type: "local",
     lifecycle: "lazy",
   };
   root.mcpServers = servers;
