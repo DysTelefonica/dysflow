@@ -230,18 +230,6 @@ publication on failure.
 
 Agents must not run it locally as a pre-tag gate.
 
-### E2E waiver
-
-Only the owner can waive the battery, for one release and by explicit request.
-
-1. State in the release notes that the battery did not run.
-2. Push the tag, then cancel the run it starts.
-3. Dispatch the workflow on the tag:
-
-       gh workflow run release.yml --ref vX.Y.Z -f skip_e2e=true
-
-The input defaults to `false` and a tag push ignores it. Quality checks, checksums and signing still apply.
-
 Every pull request and every push to `main` runs only the cheap `CI` job.
 
 It runs `pnpm lint`, `pnpm build`, `pnpm mcp:context-budget` and `pnpm test`.
@@ -271,6 +259,18 @@ If any of these cheap tests fail, fix them BEFORE running the heavy E2E.
 If they pass and the heavy E2E still fails, the regression is in a runtime
 contract these tests don't yet pin — extend the cheap tests, fix the
 regression, then re-run.
+
+### E2E waiver
+
+Only the owner can waive the battery, for one release and by explicit request.
+
+1. State in the release notes that the battery did not run.
+2. Push the tag, then cancel the run it starts.
+3. Dispatch the workflow on the tag:
+
+       gh workflow run release.yml --ref vX.Y.Z -f skip_e2e=true
+
+The input defaults to `false` and a tag push ignores it. Quality checks, checksums and signing still apply.
 
 ## Release hygiene
 
