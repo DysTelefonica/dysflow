@@ -38,6 +38,22 @@ describe("release E2E authority documentation (#1528)", () => {
     expect(checklist).not.toContain("Run the heavy E2E only at the very end");
   });
 
+  it("skips the battery only for an explicit manual waiver that defaults to off", async () => {
+    const workflow = (await readFile(".github/workflows/release.yml", "utf8")).replace(
+      /\r\n/g,
+      "\n",
+    );
+    const waived = "github.event_name == 'workflow_dispatch' && inputs.skip_e2e";
+
+    expect(workflow).toMatch(
+      /\n {2}workflow_dispatch:\n {4}inputs:\n {6}skip_e2e:\n(?: {8}.*\n)* {8}default: false\n/,
+    );
+    expect(workflowJobBlock(workflow, "e2e-validation")).toContain(`&& !(${waived})`);
+    const publication = workflowJobBlock(workflow, "release");
+    expect(publication).toContain(`(needs.e2e-validation.result == 'skipped' && ${waived})`);
+    expect(publication).toContain("needs.quality-authority.result == 'success' &&");
+  });
+
   it("allocates at least 480 minutes and keeps release and manual Access E2E budgets aligned", async () => {
     const [releaseWorkflow, manualWorkflow] = await Promise.all([
       readFile(".github/workflows/release.yml", "utf8"),

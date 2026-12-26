@@ -212,6 +212,9 @@ Agents plan sync from the bulk lists (`bulkImportable` → `import_modules.modul
   manual workflow `.github/workflows/access-e2e-manual.yml` ("Access E2E (manual)",
   `workflow_dispatch` only), which is not a required check and gates nothing.
 
+  Only the owner can waive it for one release: see "E2E waiver" in
+  `docs/release-checklist.md`. Never use the waiver without their explicit request.
+
   Agents must not run it locally as a pre-tag gate. That duplicates the same
   expensive authority without controlling whether the GitHub Release publishes.
 - Conventional commits. No AI co-author / attribution lines in commit messages.

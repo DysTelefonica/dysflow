@@ -52,6 +52,9 @@ The Access E2E battery runs automatically only when a release tag is pushed.
 requires successful quality checks and either successful E2E validation or
 a verified receipt from `release-e2e-authority.yml` for the skipped E2E job.
 
+The owner can waive E2E for one release with the manual `skip_e2e` input, described in the
+[release checklist](../release-checklist.md#e2e-waiver).
+
 The `e2e-validation` job uses pre-staged fixture copies, `ACCESS_VBA_PASSWORD`, and a
 repository-local `test-runtime`; it never falls back to the production runtime.
 Configure `DYSFLOW_FIXTURES_SOURCE` with the runner-owned fixture directory
