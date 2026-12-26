@@ -55,7 +55,6 @@ describe("Pi MCP reconciliation (#1723)", () => {
         command: input.commandPath,
         args: ["mcp"],
         directTools: false,
-        type: "local",
         lifecycle: "lazy",
       },
     });
@@ -103,6 +102,39 @@ describe("Pi MCP reconciliation (#1723)", () => {
       directTools: false,
     });
     expect(reconciled.settings).toEqual({ collapsedResultLines: 2 });
+  });
+
+  it("drops the type value Pi rejects from an existing managed entry", async () => {
+    const input = await fixture();
+    await mkdir(join(input.root, "home", ".pi", "agent"), { recursive: true });
+    const entry = {
+      command: input.commandPath,
+      args: ["mcp"],
+      directTools: false,
+      lifecycle: "lazy",
+    };
+    const other = { type: "local", command: "other" };
+    await writeFile(
+      input.mcpConfigPath,
+      JSON.stringify({ mcpServers: { other, dysflow: { ...entry, type: "local" } } }),
+    );
+
+    expect(await reconcilePiIntegration(input)).toEqual({ status: "changed", active: true });
+    expect((await json(input.mcpConfigPath)).mcpServers).toEqual({ other, dysflow: entry });
+  });
+
+  it("keeps a type value Pi accepts on an existing managed entry", async () => {
+    const input = await fixture();
+    await mkdir(join(input.root, "home", ".pi", "agent"), { recursive: true });
+    const before = JSON.stringify({
+      mcpServers: {
+        dysflow: { command: input.commandPath, args: ["mcp"], directTools: false, type: "stdio" },
+      },
+    });
+    await writeFile(input.mcpConfigPath, before);
+
+    expect(await reconcilePiIntegration(input)).toEqual({ status: "unchanged", active: true });
+    expect(await readFile(input.mcpConfigPath, "utf8")).toBe(before);
   });
 
   it("restores the exact prior MCP bytes after a later package step fails", async () => {

@@ -6,6 +6,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      skip_e2e:
+        description: 'Owner waiver: publish without the Access E2E battery. State it in the release notes.'
+        type: boolean
+        default: false
 
 jobs:
   # This job is deliberately independent from quality authority and release
@@ -149,7 +154,7 @@ jobs:
   e2e-validation:
     name: E2E validation (Windows self-hosted)
     needs: [build, check-e2e-receipt]
-    if: startsWith(github.ref, 'refs/tags/v') && needs.check-e2e-receipt.outputs.verified != 'true'
+    if: startsWith(github.ref, 'refs/tags/v') && needs.check-e2e-receipt.outputs.verified != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.skip_e2e)
     # The full MCP end-to-end battery from `E2E_testing/` requires real
     # Microsoft Access (`NoConformidades.accdb`) and ACCESS_VBA_PASSWORD.
     # GitHub-hosted runners do not have Office; this job runs on a
@@ -297,7 +302,7 @@ jobs:
       needs.build.result == 'success' &&
       needs.quality-authority.result == 'success' &&
       needs.check-e2e-receipt.result == 'success' &&
-      (needs.e2e-validation.result == 'success' || (needs.e2e-validation.result == 'skipped' && needs.check-e2e-receipt.outputs.verified == 'true'))
+      (needs.e2e-validation.result == 'success' || (needs.e2e-validation.result == 'skipped' && needs.check-e2e-receipt.outputs.verified == 'true') || (needs.e2e-validation.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.skip_e2e))
     # Linux packaging job. Windows jobs stay on windows-latest for MS Access.
     runs-on: ubuntu-latest
 
