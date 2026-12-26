@@ -1,5 +1,15 @@
 # Changelog
 
+## [v4.8.14] - 2026-12-26
+
+### Changes
+
+- docs(release): move the E2E waiver out of the test overview
+- ci(release): allow an explicit owner waiver of the Access E2E battery
+- fix(install): stop writing a Pi MCP entry type that Pi rejects
+
+
+
 ## [v4.8.13] - 2026-12-24
 
 ### Changes
